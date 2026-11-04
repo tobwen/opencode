@@ -243,6 +243,8 @@ import type {
   PtyConnectTokenOutput,
   ExperimentalPersistentPtyReadInput,
   ExperimentalPersistentPtyReadOutput,
+  ExperimentalPersistentPtyWriteInput,
+  ExperimentalPersistentPtyWriteOutput,
   ExperimentalPersistentPtyListInput,
   ExperimentalPersistentPtyListOutput,
   ExperimentalPersistentPtyCreateInput,
@@ -1683,6 +1685,18 @@ const EndpointExperimentalPersistentPtyRead =
       ),
     )
 
+const EndpointExperimentalPersistentPtyWrite =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalPersistentPtyWriteInput) =>
+    preserveEffect<ExperimentalPersistentPtyWriteOutput>()(
+      raw["persistentPty.write"]({
+        params: { sessionID: input["sessionID"] },
+        payload: { data: input["data"], visible: input["visible"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalPersistentPtyList =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalPersistentPtyListInput) =>
     preserveEffect<ExperimentalPersistentPtyListOutput>()(
@@ -2214,6 +2228,7 @@ const EndpointExperimentalSpaceReset = (raw: RawClient["server.experimental"]) =
 const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
   persistentPty: {
     read: EndpointExperimentalPersistentPtyRead(raw),
+    write: EndpointExperimentalPersistentPtyWrite(raw),
     list: EndpointExperimentalPersistentPtyList(raw),
     create: EndpointExperimentalPersistentPtyCreate(raw),
     shutdown: EndpointExperimentalPersistentPtyShutdown(raw),
