@@ -128,11 +128,18 @@ export function SubagentsTab(props: { sessionID: string }) {
         const entry = selectedEntry()
         return [
           ...(entry && (entry.status === "running" || entry.jobs.length > 0)
-            ? [{ label: "interrupt", shortcut: shortcuts.get("composer.subagent.interrupt") ?? "" }]
+            ? [
+                {
+                  label: "interrupt",
+                  shortcut: shortcuts.get("composer.subagent.interrupt") ?? "",
+                  command: "composer.subagent.interrupt",
+                },
+              ]
             : []),
           {
             label: `show ${filter.active ? "inactive" : "active"}`,
             shortcut: shortcuts.get("composer.subagent.toggle-activity") ?? "",
+            command: "composer.subagent.toggle-activity",
           },
         ]
       },
