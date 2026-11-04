@@ -15,6 +15,7 @@ import { useNewDesigns } from "../config"
 import { DialogFreeModels } from "./dialog-model-free"
 import { FavoriteMarker, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
 import { Spinner } from "./spinner"
+import { providerDisplayName } from "../util/provider-display"
 
 const signInDefaults = new Map([["google-ai-plan", { modelID: "gemini-4-hydrogen", variant: "high" }]])
 
@@ -134,15 +135,21 @@ function DialogConnectedModels(props: {
           return {
             value,
             providerID: model.providerID,
-            providerName: provider?.name ?? model.providerID,
+            providerName: provider ? providerDisplayName(provider.name) : model.providerID,
             title: model.name,
             releaseDate: model.time.released,
             description: newDesigns() ? undefined : favorite ? "(Favorite)" : undefined,
-            category: connected() ? (freeGroup(model) ? "Free" : (provider?.name ?? model.providerID)) : undefined,
+            category: connected()
+              ? freeGroup(model)
+                ? "Free"
+                : provider
+                  ? providerDisplayName(provider.name)
+                  : model.providerID
+              : undefined,
             footer: trailing(model, favorite),
             // Search results name the provider inline. The trailing slot keeps the favorite marker instead of
             // falling back to the provider name.
-            searchDescription: newDesigns() ? (provider?.name ?? model.providerID) : undefined,
+            searchDescription: newDesigns() ? (provider ? providerDisplayName(provider.name) : model.providerID) : undefined,
             searchFooter: newDesigns() ? (trailing(model, favorite) ?? "") : undefined,
             free: isFreeModel(model),
             onSelect() {
@@ -181,7 +188,7 @@ function DialogConnectedModels(props: {
             value: { providerID: model.providerID, modelID: model.id },
             title: model.name,
             releaseDate: model.time.released,
-            description: provider?.name ?? model.providerID,
+            description: provider ? providerDisplayName(provider.name) : model.providerID,
             category,
             footer: trailing(model, isFavorite(item)),
             onSelect: () => {
