@@ -42,6 +42,7 @@ test("markdown table grid lines use the theme border color", async () => {
                 messageIndex: () => undefined,
                 config,
                 mutatePending: async () => true,
+                editPending: async () => false,
                 pendingDelivery: () => undefined,
                 find: { pattern: () => undefined, current: () => undefined, counted: () => {}, located: () => {} },
               }}
