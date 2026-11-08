@@ -5576,6 +5576,64 @@ describe("SessionRunnerLLM", () => {
     yield* s.session.wait(sessionID)
   })
 
+  scenario("holds a pending steer at the step boundary until the editing client releases it", function* (s) {
+    yield* s.admit("Edit me")
+    const done = yield* Deferred.make<void>()
+    const inboxID = SessionMessage.ID.create()
+    SessionInbox.hold(sessionID, inboxID, "steer")
+    yield* SessionInbox.awaitHold(s.db, sessionID, "steer").pipe(
+      Effect.andThen(Deferred.succeed(done, void 0)),
+      Effect.forkChild,
+    )
+    // Still waiting while the client keeps its edit open (TestClock: real time does not pass here).
+    yield* TestClock.adjust("250 millis")
+    expect(yield* Deferred.isDone(done)).toBe(false)
+    SessionInbox.release(sessionID, inboxID)
+    yield* TestClock.adjust("250 millis")
+    yield* Deferred.await(done)
+  })
+
+  scenario("holds a queued prompt at the idle boundary until the editing client releases it", function* (s) {
+    yield* s.session.prompt({ sessionID, text: "Queue me", delivery: "queue", resume: false })
+    const done = yield* Deferred.make<void>()
+    const inboxID = SessionMessage.ID.create()
+    SessionInbox.hold(sessionID, inboxID, "queue")
+    yield* SessionInbox.awaitHold(s.db, sessionID, "input").pipe(
+      Effect.andThen(Deferred.succeed(done, void 0)),
+      Effect.forkChild,
+    )
+    yield* TestClock.adjust("250 millis")
+    expect(yield* Deferred.isDone(done)).toBe(false)
+    SessionInbox.release(sessionID, inboxID)
+    yield* TestClock.adjust("250 millis")
+    yield* Deferred.await(done)
+  })
+
+  scenario("an edit of one prompt never holds another prompt's boundary", function* (s) {
+    yield* s.admit("Unrelated steer")
+    SessionInbox.hold(sessionID, SessionMessage.ID.create(), "queue")
+    // A queue edit is open, but the pending steer is not the edited item: its boundary must not wait.
+    yield* SessionInbox.awaitHold(s.db, sessionID, "steer").pipe(Effect.timeout("100 millis"))
+    SessionInbox.release(sessionID, SessionMessage.ID.create())
+  })
+
+  scenario("a hold with no pending steer costs no wait", function* (s) {
+    const inboxID = SessionMessage.ID.create()
+    SessionInbox.hold(sessionID, inboxID, "steer")
+    // An empty inbox delivers nothing at either boundary, so the hold must not stall it.
+    yield* SessionInbox.awaitHold(s.db, sessionID, "steer").pipe(Effect.timeout("100 millis"))
+    SessionInbox.release(sessionID, inboxID)
+  })
+
+  scenario("a hold that exceeds its limit drops itself so later boundaries do not wait again", function* (s) {
+    yield* s.admit("Edit me")
+    SessionInbox.hold(sessionID, SessionMessage.ID.create(), "steer")
+    yield* SessionInbox.awaitHold(s.db, sessionID, "steer").pipe(Effect.forkChild)
+    yield* TestClock.adjust("5 minutes")
+    yield* TestClock.adjust("1 second")
+    expect(SessionInbox.held(sessionID)).toBe(false)
+  })
+
   scenario("durably fails local tools left running by a prior process before continuing", function* (s) {
     yield* s.admit("Recover interrupted tool")
     yield* SessionInbox.promote(s.db, s.bus, sessionID, "steer")

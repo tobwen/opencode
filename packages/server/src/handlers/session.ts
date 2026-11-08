@@ -636,6 +636,18 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         }),
       )
       .handle(
+        "session.inbox.hold",
+        Effect.fn(function* (ctx) {
+          yield* session.holdInbox({
+            sessionID: ctx.params.sessionID,
+            held: ctx.payload.held,
+            inboxID: ctx.payload.inboxID,
+            delivery: ctx.payload.delivery,
+          })
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
         "session.instructions.entry.list",
         Effect.fnUntraced(function* (ctx) {
           yield* requireSession(ctx.params.sessionID)

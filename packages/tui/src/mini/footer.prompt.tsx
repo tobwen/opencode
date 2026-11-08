@@ -130,6 +130,11 @@ type PromptInput = {
   history?: Accessor<RunPrompt[]>
   queuedPrompts: Accessor<FooterQueuedPrompt[]>
   onQueuedPromptSteer: (inboxID: string) => Promise<boolean>
+  /** Armed while a pending-prompt edit holds the composer; submit then goes back to the original's place. */
+  pendingEdit?: {
+    active(): boolean
+    submit(prompt: RunPrompt): Promise<boolean>
+  }
   onSubmit: (input: RunPrompt) => boolean | Promise<boolean>
   onCycle: () => void
   onInterrupt: () => boolean
@@ -1357,6 +1362,20 @@ export function createPromptState(input: PromptInput): PromptState {
     }
 
     if (submitting) return
+
+    if (input.pendingEdit?.active()) {
+      submitting = true
+      queueMicrotask(async () => {
+        try {
+          // The edit owns the composer on "true" (it wrote the pre-edit draft back or kept the edited
+          // text for a blocked submit); "false" puts the submitted text back unchanged.
+          if (!(await input.pendingEdit!.submit(next))) restore(next)
+        } finally {
+          submitting = false
+        }
+      })
+      return
+    }
 
     if (!next.text.trim() && !next.parts.some((part) => part.type === "file")) {
       const queued = delivery === "steer" ? input.queuedPrompts()[0] : undefined

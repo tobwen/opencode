@@ -326,6 +326,17 @@ export type SessionInboxUpdateOperation<E = never> = (
   input: SessionInboxUpdateInput,
 ) => Effect.Effect<SessionInboxUpdateOutput, E>
 
+export type SessionInboxHoldInput = {
+  readonly sessionID: Session.ID
+  readonly held: boolean
+  readonly inboxID: SessionMessage.ID
+  readonly delivery: SessionInbox.Delivery
+}
+export type SessionInboxHoldOutput = void
+export type SessionInboxHoldOperation<E = never> = (
+  input: SessionInboxHoldInput,
+) => Effect.Effect<SessionInboxHoldOutput, E>
+
 export type SessionGenerateInput = { readonly sessionID: Session.ID; readonly prompt: string }
 export type SessionGenerateOutput = {
   readonly text: string
@@ -441,6 +452,7 @@ export interface SessionApi<E = never> {
     readonly list: SessionInboxListOperation<E>
     readonly cancel: SessionInboxCancelOperation<E>
     readonly update: SessionInboxUpdateOperation<E>
+    readonly hold: SessionInboxHoldOperation<E>
   }
   readonly generate: SessionGenerateOperation<E>
   readonly interrupt: SessionInterruptOperation<E>

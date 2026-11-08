@@ -952,6 +952,7 @@ export function RunQueuedPromptSelectBody(props: {
   onSelect: (prompt: FooterQueuedPrompt) => void
   onUndo: (prompt: FooterQueuedPrompt) => void
   onDelete: (prompt: FooterQueuedPrompt) => void
+  onEdit?: (prompt: FooterQueuedPrompt) => void
   onRows?: (rows: number) => void
   mono?: boolean
 }) {
@@ -972,13 +973,15 @@ export function RunQueuedPromptSelectBody(props: {
     onRows: props.onRows,
   })
   const shortcuts = Keymap.useShortcuts()
-  const undoShortcut = () => monoShortcut(shortcuts.get("queued_prompt.undo") ?? "", props.mono ?? false)
-  const deleteShortcut = () => monoShortcut(shortcuts.get("queued_prompt.delete") ?? "", props.mono ?? false)
+  const undoShortcut = () => monoShortcut(shortcuts.get("pending_prompt.undo") ?? "", props.mono ?? false)
+  const deleteShortcut = () => monoShortcut(shortcuts.get("pending_prompt.delete") ?? "", props.mono ?? false)
+  const editShortcut = () =>
+    props.onEdit ? monoShortcut(shortcuts.get("pending_prompt.edit") ?? "", props.mono ?? false) : undefined
   Keymap.createLayer(() => ({
     priority: 1,
     commands: [
       {
-        id: "queued_prompt.undo",
+        id: "pending_prompt.undo",
         title: "Undo",
         group: "Prompt",
         run() {
@@ -988,7 +991,7 @@ export function RunQueuedPromptSelectBody(props: {
         },
       },
       {
-        id: "queued_prompt.delete",
+        id: "pending_prompt.delete",
         title: "Delete pending prompt",
         group: "Prompt",
         run() {
@@ -997,6 +1000,20 @@ export function RunQueuedPromptSelectBody(props: {
           props.onDelete(item.prompt)
         },
       },
+      ...(props.onEdit
+        ? [
+            {
+              id: "pending_prompt.edit",
+              title: "Edit pending prompt",
+              group: "Prompt",
+              run() {
+                const item = controller.items()[controller.menu.selected()]
+                if (!item) return false
+                props.onEdit!(item.prompt)
+              },
+            },
+          ]
+        : []),
     ],
   }))
 
@@ -1013,6 +1030,7 @@ export function RunQueuedPromptSelectBody(props: {
       onQuery={controller.setQuery}
       hint={[
         controller.items()[controller.menu.selected()]?.prompt.delivery === "steer" ? "enter queue" : "enter steer",
+        editShortcut() ? `${editShortcut()} edit` : undefined,
         deleteShortcut() ? `${deleteShortcut()} delete` : undefined,
         undoShortcut() ? `${undoShortcut()} undo` : undefined,
       ]

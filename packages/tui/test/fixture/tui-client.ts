@@ -139,6 +139,9 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/api/session/active") return json({ data: {} })
     if (request.method === "POST" && /^\/api\/session\/[^/]+\/model$/.test(url.pathname))
       return new Response(null, { status: 204 })
+    // The server answers 204 for an inbox item it no longer holds, so cancelling any id is a no-op.
+    if (request.method === "DELETE" && /^\/api\/session\/[^/]+\/inbox\/[^/]+$/.test(url.pathname))
+      return new Response(null, { status: 204 })
     if (url.pathname === "/api/permission/request")
       return json({
         location: { directory, project: { id: "proj_test", directory: worktree, canonical: worktree } },

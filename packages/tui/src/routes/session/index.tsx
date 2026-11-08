@@ -82,7 +82,8 @@ import { useToast } from "../../ui/toast"
 import stripAnsi from "strip-ansi"
 import { usePromptRef } from "../../context/prompt"
 import { usePromptRestore } from "../../prompt/restore"
-import { appendToSessionPrompt, clearRestoredSessionPrompt } from "../../component/prompt/draft-stash"
+import { appendToSessionPrompt, clearRestoredSessionPrompt, saveDraft } from "../../component/prompt/draft-stash"
+import { createPendingEdit } from "../../prompt/pending-edit"
 import type { ProjectedPrompt } from "../../prompt/codec"
 import { deduplicateVisibleImages } from "../../prompt/attachment"
 import { useEpilogue } from "../../context/epilogue"
@@ -282,6 +283,7 @@ export function Session(props: {
   renderer.prependListener("resize", windowTranscript)
   onCleanup(() => renderer.off("resize", windowTranscript))
   const dimensions = useTerminalDimensions()
+  const terminalEnvironment = useTuiTerminalEnvironment()
   const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "hide")
   const showScrollbar = createMemo(() => config.session?.scrollbar ?? false)
   const markdownMode = createMemo(() => config.session?.markdown ?? "rendered")
@@ -440,6 +442,52 @@ export function Session(props: {
     seeded = true
     r.set(route.prompt)
   }
+  const pendingEdit = createPendingEdit({
+    inbox: {
+      list: () => client.api.session.inbox.list({ sessionID }),
+      cancel: (inboxID) => client.api.session.inbox.cancel({ sessionID, inboxID }),
+      setDelivery: (inboxID, delivery) => client.api.session.inbox.update({ sessionID, inboxID, delivery }),
+    },
+    hold: (input) => client.api.session.inbox.hold({ sessionID, ...input }),
+    admit: (payload) => data.session.prompt(payload as Parameters<typeof data.session.prompt>[0]),
+    notify: (message, variant) =>
+      toast.show({
+        title: variant === "error" ? "Pending prompt edit failed" : undefined,
+        message,
+        variant,
+      }),
+    sessionID: () => sessionID,
+    revert: () => !!session()?.revert,
+    composer: () => {
+      const ref = prompt()
+      if (!ref) return undefined
+      return { read: () => ref.current, write: (value) => ref.set(value), setNormal: () => ref.setMode("normal") }
+    },
+    parkStash: (value) => saveDraft(sessionID, { prompt: value, cursor: Infinity }),
+    pending: () => pendingUsers().map((item) => ({ id: item.id, delivery: item.delivery, payload: item.payload })),
+    restorePrompt: (payload) => restorePrompt(payload as unknown as ProjectedPrompt),
+    localServer: () => terminalEnvironment.localServer === true,
+  })
+  // The prompt being edited left the queue (delivered, deleted, steered elsewhere): the edit ends and the typed
+  // text stays in the composer.
+  createEffect(() => {
+    pendingEdit.editing()
+    pendingEdit.clearIfGone()
+  })
+  // Leaving the session abandons the edit: the queued original stays, and the draft map gets back what the
+  // composer held before the edit (the child Prompt already stashed the edited text; this rollback wins).
+  onCleanup(() => {
+    const state = pendingEdit.editing()
+    if (state) saveDraft(sessionID, { prompt: state.stash, cursor: Infinity })
+  })
+  // While an edit is armed, ctrl+g cancels it (the same key that starts one in the queue dialog).
+  Keymap.createLayer(() => ({
+    priority: 10,
+    enabled: () => !!pendingEdit.editing(),
+    commands: [
+      { bind: "ctrl+g", title: "Cancel queued prompt edit", group: "Session", run: () => pendingEdit.cancel() },
+    ],
+  }))
 
   /** Runs after the next frame's layout and before it paints, unless the transcript was torn down. */
   const afterLayout = (continuation: () => void) => {
@@ -860,16 +908,25 @@ export function Session(props: {
       if (!(await requestPending("cancel", inboxID, failureLabel))) return
       return { composer: appendToSessionPrompt(sessionID, restored, renderer.widthMethod, { redoable: false }) }
     })
+  // Starts the pending-prompt edit for one inbox item; both the dialog action and the transcript click use it.
+  const startEdit = (inboxID: string) => {
+    const item = pendingUsers().find((entry) => entry.id === inboxID)
+    if (!item) return Promise.resolve(false)
+    return pendingEdit.start({ id: item.id, delivery: item.delivery, payload: item.payload })
+  }
   const openQueuedPrompts = () =>
     dialog.replace(() => (
       <DialogSelect
-        title="Queued prompts"
+        title="Pending prompts"
         searchInTitle
-        titlePlaceholder="Search queued prompts"
-        options={queuedPrompts().map((prompt, index) => ({
-          title: prompt.text,
+        titlePlaceholder="Search pending prompts"
+        options={pendingUsers().map((prompt, index) => ({
+          title: prompt.payload.text,
           value: prompt.id,
-          footer: `${index + 1} of ${queuedPrompts().length}`,
+          footer:
+            prompt.delivery === "queue"
+              ? `${index + 1} of ${pendingUsers().length}`
+              : `${index + 1} of ${pendingUsers().length} - steered`,
         }))}
         onSelect={(option) => {
           void mutatePending("steer", option.value).then((steered) => {
@@ -878,24 +935,33 @@ export function Session(props: {
         }}
         actions={[
           {
-            command: "queued_prompt.delete",
+            command: "pending_prompt.edit",
+            title: "edit",
+            onTrigger: (option) => {
+              void startEdit(option.value).then((started) => {
+                if (started) dialog.clear()
+              })
+            },
+          },
+          {
+            command: "pending_prompt.delete",
             title: "delete",
             onTrigger: (option) => {
-              const last = queuedPrompts().length === 1
+              const last = pendingUsers().length === 1
               void mutatePending("cancel", option.value).then((cancelled) => {
                 if (cancelled && last) dialog.clear()
               })
             },
           },
           {
-            command: "queued_prompt.undo",
+            command: "pending_prompt.undo",
             title: "undo",
             onTrigger: (option) => {
               const target = prompt()
-              const queued = queuedPrompts().find((item) => item.id === option.value)
+              const queued = pendingUsers().find((item) => item.id === option.value)
               if (!target || !queued) return
               if (target.mode === "shell" && target.current.text) {
-                toast.show({ message: "Leave shell mode before undoing a queued prompt", variant: "error" })
+                toast.show({ message: "Leave shell mode before undoing a pending prompt", variant: "error" })
                 return
               }
               void undoPending(queued.id, queued.payload, "undo")
@@ -1471,7 +1537,9 @@ export function Session(props: {
       },
       run: () => {
         const lastAssistantMessage = messagesBeforeRevert().findLast(
-          (msg) => msg.type === "assistant" || (msg.type === "compaction" && msg.status === "completed" && msg.summary.trim() !== ""),
+          (msg) =>
+            msg.type === "assistant" ||
+            (msg.type === "compaction" && msg.status === "completed" && msg.summary.trim() !== ""),
         )
         if (!lastAssistantMessage) {
           toast.show({ message: "No assistant messages found", variant: "error" })
@@ -1615,7 +1683,7 @@ export function Session(props: {
       title: "View queued prompts",
       id: "session.queued_prompts",
       group: "Prompt",
-      enabled: queuedPrompts().length > 0,
+      enabled: pendingUsers().length > 0,
       run: openQueuedPrompts,
     },
     {
@@ -1720,6 +1788,7 @@ export function Session(props: {
         legacyTurns: legacy,
         config,
         mutatePending,
+        editPending: (inboxID: string) => startEdit(inboxID),
         pendingDelivery: (inboxID) => pendingDeliveries().get(inboxID),
         find: {
           pattern: findActivePattern,
@@ -1815,15 +1884,36 @@ export function Session(props: {
                   onMouseOut={() => setLatestHovered(false)}
                   onMouseUp={toBottom}
                 >
-                  <text
-                    fg={latestHovered() ? theme.text.action.secondary.hovered : theme.text.action.secondary.base}
-                  >
+                  <text fg={latestHovered() ? theme.text.action.secondary.hovered : theme.text.action.secondary.base}>
                     Jump to latest ↓
                   </text>
                 </box>
               </Show>
             </box>
             <box flexShrink={0}>
+              <Show when={pendingEdit.editing()}>
+                <box
+                  marginBottom={1}
+                  border={["left"]}
+                  borderColor={theme.border.base}
+                  customBorderChars={SplitBorder.customBorderChars}
+                >
+                  <box
+                    width="100%"
+                    paddingTop={1}
+                    paddingBottom={1}
+                    paddingLeft={2}
+                    paddingRight={2}
+                    backgroundColor={theme.background.raised.base}
+                    flexDirection="row"
+                  >
+                    <text fg={theme.text.muted} wrapMode="none" truncate flexGrow={1} flexShrink={1} minWidth={0}>
+                      <span style={{ fg: theme.text.base }}>editing pending prompt</span>
+                      <span style={{ fg: theme.text.muted }}>{" - ctrl+g cancels"}</span>
+                    </text>
+                  </box>
+                </box>
+              </Show>
               <Show when={!composer.open && !disabled() && queuedPrompts().length > 0}>
                 <QueuedPromptDock prompts={queuedPrompts()} onOpen={openQueuedPrompts} />
               </Show>
@@ -1863,12 +1953,7 @@ export function Session(props: {
                     }}
                   </Show>
                 </Match>
-                <Match
-                  when={
-                    session() &&
-                    currentLocation.error?.location.directory === session()!.location.directory
-                  }
-                >
+                <Match when={session() && currentLocation.error?.location.directory === session()!.location.directory}>
                   <SessionLocationMissing
                     directory={session()!.location.directory}
                     projectID={session()!.projectID}
@@ -1900,6 +1985,7 @@ export function Session(props: {
                       if (!next) return false
                       return mutatePending("steer", next.id)
                     }}
+                    onPendingEditSubmit={pendingEdit.submit}
                     sessionID={route.sessionID}
                   />
                 </Match>
@@ -2660,7 +2746,7 @@ function UserMessage(props: { message: SessionMessageUser }) {
   const dialog = useDialog()
   const renderer = useRenderer()
 
-  const updatePendingSteer = async (action: "queue" | "cancel") => {
+  const updatePending = async (action: "queue" | "steer" | "cancel") => {
     if (await ctx.mutatePending(action, props.message.id)) dialog.clear()
   }
 
@@ -2686,17 +2772,30 @@ function UserMessage(props: { message: SessionMessageUser }) {
             if (renderer.getSelection()?.getSelectedText()) return
             // The app opens the clicked link.
             if (clickedLink(renderer, event)) return
-            if (delivery() === "steer") {
+            const pending = delivery()
+            if (pending === "steer" || pending === "queue") {
+              const messageID = props.message.id
               dialog.replace(() => (
                 <DialogSelect
-                  title="Pending steer"
+                  title={pending === "steer" ? "Pending steer" : "Pending queue"}
                   renderFilter={!newDesigns()}
                   options={[
-                    { title: "Move to queue", value: "queue" as const },
+                    { title: "Edit", description: "edit the prompt in place", value: "edit" as const },
+                    {
+                      title: pending === "steer" ? "Move to queue" : "Move to steer",
+                      description: "switch when the prompt is handed to the model",
+                      value: pending === "steer" ? ("queue" as const) : ("steer" as const),
+                    },
                     { title: "Delete", value: "cancel" as const },
                   ]}
                   onSelect={(option) => {
-                    void updatePendingSteer(option.value)
+                    if (option.value === "edit") {
+                      void ctx.editPending(messageID).then((started) => {
+                        if (started) dialog.clear()
+                      })
+                      return
+                    }
+                    void updatePending(option.value)
                   }}
                 />
               ))
@@ -3232,9 +3331,7 @@ function BlockTool(props: BlockToolProps) {
               <Show
                 when={props.spinner}
                 fallback={
-                  <text
-                    fg={permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted)}
-                  >
+                  <text fg={permission() ? theme.text.feedback.warning.base : (props.headerColor ?? theme.text.muted)}>
                     {title()}
                   </text>
                 }
@@ -3434,11 +3531,7 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text
-                fg={theme.text.base}
-                wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
-              >
+              <text fg={theme.text.base} wrapMode={expanded() ? "word" : "char"} maxHeight={expanded() ? undefined : 2}>
                 {limitedInput()}
               </text>
             }
@@ -3539,7 +3632,9 @@ function Read(props: ToolProps) {
         Read {pathFormatter.format(stringValue(props.input.path))}
         <Show when={props.input.offset !== undefined || props.input.limit !== undefined}>
           :{finiteNumber(props.input.offset) || 1}-
-          {props.input.limit ? (finiteNumber(props.input.offset) || 1) + (finiteNumber(props.input.limit) || 0) - 1 : ""}
+          {props.input.limit
+            ? (finiteNumber(props.input.offset) || 1) + (finiteNumber(props.input.limit) || 0) - 1
+            : ""}
         </Show>
       </InlineTool>
       <For each={loaded()}>

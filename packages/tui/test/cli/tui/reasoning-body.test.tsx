@@ -47,6 +47,7 @@ test("reasoning follows the markdown setting, also when it changes", async () =>
                 messageIndex: () => undefined,
                 config,
                 mutatePending: async () => true,
+                editPending: async () => false,
                 pendingDelivery: () => undefined,
                 find: { pattern: () => undefined, current: () => undefined, counted: () => {}, located: () => {} },
               }}

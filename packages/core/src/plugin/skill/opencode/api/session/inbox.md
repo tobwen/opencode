@@ -21,6 +21,17 @@ Cancel an inbox item that has not yet been delivered. Unavailable items are a no
 
 Returns: nothing
 
+## POST /api/session/{sessionID}/inbox/hold
+
+Hold or release delivery of a session's pending steers. While held, a pending steered prompt waits at the next step boundary so a client can finish editing it. Not persisted: a server restart releases every hold, and a hold gives up after five minutes.
+
+Body:
+- `held: boolean`
+- `inboxID: string`
+- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+
+Returns: nothing
+
 ## Types
 
 - `Location.PublicRef`: `{ directory: string }`
@@ -30,10 +41,12 @@ Returns: nothing
 - `Prompt.Mention`: `{ start: number; end: number; text: string }`
 - `Prompt.SkillAttachment`: `{ id: string; name: string; text?: string; mention?: Prompt.Mention }`
 - `Session.Inbox.Compaction`: `{ id: string; sessionID: string; time: { created }; type: "compaction"; payload: unknown; delivery: "steer" | "queue" }`
-- `Session.Inbox.Info`: `Session.Inbox.User | Session.Inbox.Synthetic | Session.Inbox.Compaction | Session.Inbox.Move`
+- `Session.Inbox.Info`: `Session.Inbox.User | Session.Inbox.Synthetic | Session.Inbox.Compaction | Session.Inbox.Wait | Session.Inbox.Move`
 - `Session.Inbox.Move`: `{ id: string; sessionID: string; time: { created }; type: "move"; delivery: "steer" | "queue"; payload: Session.Inbox.MovePayload }`
 - `Session.Inbox.MovePayload`: `{ projectID: string; subpath?: string; location: Location.PublicRef }`
 - `Session.Inbox.Synthetic`: `{ id: string; sessionID: string; time: { created }; type: "synthetic"; payload: Session.Inbox.SyntheticPayload; delivery: "steer" | "queue" }`
 - `Session.Inbox.SyntheticPayload`: `{ text: string; description?: string; metadata?: Record<string, unknown> }`
 - `Session.Inbox.User`: `{ id: string; sessionID: string; time: { created }; type: "user"; payload: Session.Inbox.UserPayload; delivery: "steer" | "queue" }`
 - `Session.Inbox.UserPayload`: `{ text: string; files?: Prompt.FileAttachment[]; agents?: Prompt.AgentAttachment[]; skills?: Prompt.SkillAttachment[]; metadata?: Record<string, unknown> }`
+- `Session.Inbox.Wait`: `{ id: string; sessionID: string; time: { created }; type: "wait"; payload: Session.Inbox.WaitPayload; delivery: "steer" | "queue" }`
+- `Session.Inbox.WaitPayload`: `{ seconds: number }`

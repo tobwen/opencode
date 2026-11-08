@@ -398,6 +398,7 @@ function mount(input: {
                 messageIndex: () => undefined,
                 config: input.config,
                 mutatePending: async () => true,
+                editPending: async () => false,
                 pendingDelivery: () => undefined,
                 find: { pattern: () => undefined, current: () => undefined, counted: () => {}, located: () => {} },
               }}

@@ -63,6 +63,8 @@ import type {
   SessionInboxCancelOutput,
   SessionInboxUpdateInput,
   SessionInboxUpdateOutput,
+  SessionInboxHoldInput,
+  SessionInboxHoldOutput,
   SessionGenerateInput,
   SessionGenerateOutput,
   SessionInterruptInput,
@@ -1000,6 +1002,18 @@ export function make(options: ClientOptions) {
               body: { delivery: input["delivery"] },
               successStatus: 204,
               declaredStatuses: [400, 401, 404, 409],
+              empty: true,
+            },
+            requestOptions,
+          ),
+        hold: (input: SessionInboxHoldInput, requestOptions?: RequestOptions) =>
+          request<SessionInboxHoldOutput>(
+            {
+              method: "POST",
+              path: `/api/session/${encodeURIComponent(input.sessionID)}/inbox/hold`,
+              body: { held: input["held"], inboxID: input["inboxID"], delivery: input["delivery"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 404],
               empty: true,
             },
             requestOptions,

@@ -192,6 +192,13 @@ export interface Interface {
   readonly cancelInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
   readonly steerInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
   readonly queueInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
+  /** Holds pending steer delivery while a client edits one; in-memory, a restart releases it. */
+  readonly holdInbox: (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly held: boolean
+    readonly inboxID: SessionMessage.ID
+    readonly delivery: SessionInbox.Delivery
+  }) => Effect.Effect<void>
   /**
    * Durable, ordered session log read. Replays durable session bus after
    * the exclusive `after` cursor, emits a `Synced` marker at the captured
@@ -504,6 +511,13 @@ const layer = Layer.effect(
       cancelInbox: (input) => sessions.operations.cancelInbox(input.sessionID, input.inboxID),
       steerInbox: (input) => sessions.operations.steerInbox(input.sessionID, input.inboxID),
       queueInbox: (input) => sessions.operations.queueInbox(input.sessionID, input.inboxID),
+      holdInbox: (input) =>
+        sessions.operations.holdInbox({
+          sessionID: input.sessionID,
+          held: input.held,
+          inboxID: input.inboxID,
+          delivery: input.delivery,
+        }),
       log: (input) =>
         Stream.unwrap(
           result

@@ -170,6 +170,20 @@ export const make = Effect.fn("Session.make")(function* () {
     (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID) => mutatePending(sessionID, inboxID, admission.queue),
     Effect.uninterruptible,
   )
+  /** Holds pending steer delivery while a client edits one; not persisted, a restart releases it. */
+  const holdInbox = Effect.fn("Session.holdInbox")(
+    (input: {
+      readonly sessionID: SessionSchema.ID
+      readonly held: boolean
+      readonly inboxID: SessionMessage.ID
+      readonly delivery: SessionInbox.Delivery
+    }) =>
+      Effect.sync(() =>
+        input.held
+          ? SessionInbox.hold(input.sessionID, input.inboxID, input.delivery)
+          : SessionInbox.release(input.sessionID, input.inboxID),
+      ),
+  )
   const prompt = Effect.fn("Session.prompt")(
     (sessionID: SessionSchema.ID, input: PromptRequest, onAccepted?: Effect.Effect<void>) =>
       Effect.uninterruptibleMask((restore) =>
@@ -379,6 +393,7 @@ export const make = Effect.fn("Session.make")(function* () {
     cancelInbox,
     steerInbox,
     queueInbox,
+    holdInbox,
     revert,
   }
 
@@ -405,6 +420,8 @@ export const make = Effect.fn("Session.make")(function* () {
     const cancelInbox = operations.cancelInbox.bind(undefined, sessionID)
     const steerInbox = operations.steerInbox.bind(undefined, sessionID)
     const queueInbox = operations.queueInbox.bind(undefined, sessionID)
+    const holdInbox = (input: { held: boolean; inboxID: SessionMessage.ID; delivery: SessionInbox.Delivery }) =>
+      operations.holdInbox({ sessionID, ...input })
     const stage = operations.revert.stage.bind(undefined, sessionID)
     const clear = operations.revert.clear.bind(undefined, sessionID)
     const commit = operations.revert.commit.bind(undefined, sessionID)
@@ -434,6 +451,7 @@ export const make = Effect.fn("Session.make")(function* () {
       cancelInbox,
       steerInbox,
       queueInbox,
+      holdInbox,
       revert,
     }
   }

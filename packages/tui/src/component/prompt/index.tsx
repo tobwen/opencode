@@ -88,6 +88,7 @@ import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
 import { Slot } from "../../plugin/render"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
+import type { PendingEditSubmitInput } from "../../prompt/pending-edit"
 import {
   deduplicatePromptImages,
   preserveMentionlessPromptAttachments,
@@ -108,6 +109,12 @@ export type PromptProps = {
   muted?: boolean
   onSubmit?: () => void
   onEmptySubmit?: () => boolean | Promise<boolean>
+  /**
+   * Runs before every submit while a queued-prompt edit is armed. Returns "handled" when the edit consumed (or
+   * blocked) the submit, "pass" to submit normally. `text` is the raw composer text; `expand()` reads it with
+   * tracked pasted parts unfolded, the form an admission needs.
+   */
+  onPendingEditSubmit?: (input: PendingEditSubmitInput) => Promise<"handled" | "pass"> | "handled" | "pass"
   ref?: (ref: PromptRef | undefined) => void
   placeholders?: {
     normal?: string[]
@@ -1271,6 +1278,19 @@ export function Prompt(props: PromptProps) {
   }))
 
   let submitting = false
+
+  /** The composer's tracked pasted parts, as the byte ranges {@link expandTrackedPastedText} unfolds. */
+  function pastedSpans() {
+    if (!input || input.isDestroyed) return []
+    return input.extmarks.getAllForTypeId(promptPartTypeId).flatMap((extmark) => {
+      const ref = store.extmarkToPart.get(extmark.id)
+      if (ref?.type !== "pasted") return []
+      const part = store.prompt.pasted[ref.index]
+      if (!part) return []
+      return [{ start: extmark.start, end: extmark.end, text: part.text }]
+    })
+  }
+
   async function submit(delivery: SessionInbox.Delivery = "steer") {
     if (disabled()) return false
     // Prevent overlapping invocations (e.g. a double-pressed Enter, or the
@@ -1298,21 +1318,19 @@ export function Prompt(props: PromptProps) {
     }
     if (move.creating()) return false
     if (auto()?.visible) return false
+    if (props.onPendingEditSubmit) {
+      const outcome = await props.onPendingEditSubmit({
+        mode: store.mode,
+        text: store.prompt.text,
+        expand: () => expandTrackedPastedText(store.prompt.text, pastedSpans(), renderer.widthMethod),
+      })
+      if (outcome !== "pass") return outcome === "handled"
+    }
     const trimmed = store.prompt.text.trim()
     if (!trimmed && (!props.sessionID || store.mode === "shell" || delivery === "queue"))
       return delivery === "steer" ? (await props.onEmptySubmit?.()) === true : false
     const exitWord = trimmed === "exit" || trimmed === "quit" || trimmed === ":q"
-    const inputText = expandTrackedPastedText(
-      store.prompt.text,
-      input.extmarks.getAllForTypeId(promptPartTypeId).flatMap((extmark) => {
-        const ref = store.extmarkToPart.get(extmark.id)
-        if (ref?.type !== "pasted") return []
-        const part = store.prompt.pasted[ref.index]
-        if (!part) return []
-        return [{ start: extmark.start, end: extmark.end, text: part.text }]
-      }),
-      renderer.widthMethod,
-    )
+    const inputText = expandTrackedPastedText(store.prompt.text, pastedSpans(), renderer.widthMethod)
     const slash = argumentSlash(inputText, keymapCommands())
     if (delivery === "queue" && (store.mode === "shell" || exitWord || slash)) {
       toast.show({ message: "This prompt cannot be queued", variant: "warning" })

@@ -29,6 +29,14 @@ import { FOOTER_MENU_ROWS, RunFooterMenu } from "./footer.menu"
 import { RunFooterSubagentBody } from "./footer.subagent"
 import { RunPromptBody, createPromptState } from "./footer.prompt"
 import { promptAppend } from "./prompt.shared"
+import {
+  createPendingEdit,
+  fileUri,
+  type PendingEditBackend,
+  type PendingEditFile,
+  type PendingEditPayload,
+} from "../prompt/pending-edit"
+import type { PromptInfo } from "../prompt/history"
 import { RunPermissionBody } from "./footer.permission"
 import { RunFormBody } from "./footer.form"
 import { createFormBodyState, type FormBodyState } from "./form.shared"
@@ -58,6 +66,7 @@ import type {
   RunCommand,
   RunInput,
   RunPrompt,
+  RunPromptPart,
   RunProvider,
   RunReference,
   RunTuiConfig,
@@ -65,6 +74,58 @@ import type {
 import type { RunTheme } from "./theme"
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
+/** The pending prompt as the edit module sees it: text plus its attachments and mentions as plain data. */
+function queuedPayload(item: FooterQueuedPrompt): PendingEditPayload {
+  return {
+    text: item.prompt.text,
+    files: item.prompt.parts
+      .filter((part) => part.type === "file")
+      .map((part) => ({ uri: part.url, name: part.filename, mime: part.mime, description: part.description })),
+    agents: item.prompt.parts.filter((part) => part.type === "agent").map((part) => ({ name: part.name })),
+    skills: item.prompt.parts.filter((part) => part.type === "skill").map((part) => ({ id: part.id })),
+  }
+}
+
+function queuedPromptInfo(prompt: RunPrompt): PromptInfo {
+  return {
+    text: prompt.text,
+    files: prompt.parts
+      .filter((part) => part.type === "file")
+      .map((part) => ({
+        data: "",
+        mime: part.mime ?? "application/octet-stream",
+        source: { type: "uri", uri: part.url },
+        name: part.filename,
+        description: part.description,
+      })),
+    agents: prompt.parts.filter((part) => part.type === "agent").map((part) => ({ name: part.name })),
+    skills: prompt.parts.filter((part) => part.type === "skill").map((part) => ({ id: part.id })),
+    pasted: [],
+    mode: prompt.mode,
+  } as unknown as PromptInfo
+}
+
+function queuedPromptRun(value: PromptInfo): RunPrompt {
+  return {
+    text: value.text,
+    mode: value.mode === "shell" ? "shell" : undefined,
+    parts: [
+      ...(value.files ?? []).map((file) => {
+        const loose = file as { source?: { type: string; uri?: string }; uri?: string; mime?: string }
+        return {
+          type: "file" as const,
+          url: fileUri(loose as PendingEditFile),
+          filename: file.name,
+          mime: loose.mime,
+          description: file.description,
+        }
+      }),
+      ...(value.agents ?? []).map((agent) => ({ type: "agent" as const, name: agent.name })),
+      ...(value.skills ?? []).map((skill) => ({ type: "skill" as const, id: skill.id })),
+    ] as RunPromptPart[],
+  }
+}
 
 const EMPTY_BORDER = {
   topLeft: "",
@@ -97,6 +158,12 @@ type RunFooterViewProps = {
   view?: () => FooterView
   subagent?: () => FooterSubagentState
   queuedPrompts?: () => FooterQueuedPrompt[]
+  /**
+   * The session backend the pending-prompt edit runs against: inbox calls bound to the current session,
+   * admission without execution, the media-aware prompt restore, and the staged-revert flag fetched at
+   * edit start.
+   */
+  onPendingEdit?: PendingEditBackend
   theme: () => RunTheme
   tuiConfig: RunTuiConfig
   mono: boolean
@@ -362,6 +429,69 @@ export function RunFooterView(props: RunFooterViewProps) {
     openTab(next.sessionID)
   }
   const [promptRows, setPromptRows] = createSignal(1)
+  // The pending-prompt edit state, bound to this footer's composer and the session backend the host
+  // supplies; undefined without the backend (demo, tests) leaves the composer untouched.
+  const [revertStaged, setRevertStaged] = createSignal(false)
+  const pendingPromptEdit = props.onPendingEdit
+    ? createPendingEdit({
+        inbox: {
+          list: () => props.onPendingEdit!.list(),
+          cancel: (inboxID) => props.onPendingEdit!.cancel(inboxID),
+          setDelivery: (inboxID, delivery) => props.onPendingEdit!.setDelivery(inboxID, delivery),
+        },
+        hold: (input) => props.onPendingEdit!.hold(input),
+        admit: (payload) => props.onPendingEdit!.admit(payload),
+        notify: (message) => props.onStatus(message),
+        sessionID: () => props.onPendingEdit!.sessionID(),
+        revert: () => revertStaged(),
+        composer: () => ({
+          read: () => queuedPromptInfo(composer.current()),
+          write: (value) => composer.replacePrompt(queuedPromptRun(value)),
+          setNormal: () => composer.replacePrompt({ ...composer.current(), mode: undefined }),
+        }),
+        pending: () =>
+          queuedPrompts().map((item) => ({
+            id: item.messageID,
+            delivery: item.delivery,
+            payload: queuedPayload(item),
+          })),
+        restorePrompt: (payload) => props.onPendingEdit!.restore(payload),
+        localServer: () => false,
+      })
+    : undefined
+  // Reverts only block an edit; the flag is fetched once per edit start, not per keystroke.
+  // The edited prompt left the queue (delivered, deleted, steered elsewhere): the edit ends and the typed
+  // text stays in the composer, so a later submit cannot be swallowed by a stale edit.
+  createEffect(() => {
+    queuedPrompts()
+    pendingPromptEdit?.clearIfGone()
+  })
+  const editPending = async (item: FooterQueuedPrompt) => {
+    if (!pendingPromptEdit || !props.onPendingEdit) return
+    setRevertStaged(await props.onPendingEdit.revert().catch(() => false))
+    const started = await pendingPromptEdit.start({
+      id: item.messageID,
+      delivery: item.delivery,
+      payload: queuedPayload(item),
+    })
+    if (started) props.onStatus("editing pending prompt - ctrl+g cancels")
+  }
+  Keymap.createLayer(() => ({
+    priority: 10,
+    enabled: () => !!pendingPromptEdit?.editing(),
+    commands: [
+      {
+        bind: "ctrl+g",
+        title: "Cancel pending prompt edit",
+        group: "Prompt",
+        run: () => pendingPromptEdit?.cancel(),
+      },
+    ],
+  }))
+  onCleanup(() => {
+    const state = pendingPromptEdit?.editing()
+    if (state) props.onStatus("pending prompt edit discarded")
+  })
   const composer = createPromptState({
     directory: props.directory,
     findFiles: props.findFiles,
@@ -390,6 +520,18 @@ export function RunFooterView(props: RunFooterViewProps) {
     onSettings: openSettings,
     onRows: setPromptRows,
     onStatus: props.onStatus,
+    pendingEdit:
+      props.onPendingEdit && pendingPromptEdit
+        ? {
+            active: () => !!pendingPromptEdit.editing(),
+            submit: async (next) =>
+              (await pendingPromptEdit.submit({
+                mode: next.mode ?? "normal",
+                text: next.text,
+                expand: () => next.text,
+              })) === "handled",
+          }
+        : undefined,
   })
   const shell = createMemo(() => prompt() && composer.shell())
   const menu = createMemo(() => prompt() && composer.visible())
@@ -779,6 +921,14 @@ export function RunFooterView(props: RunFooterViewProps) {
                               )
                                 closePanel()
                             }}
+                            onEdit={
+                              props.onPendingEdit
+                                ? (item) => {
+                                    closePanel()
+                                    void editPending(item)
+                                  }
+                                : undefined
+                            }
                             onUndo={async (item) => {
                               const current = composer.current()
                               if (current.mode === "shell" && current.text) {

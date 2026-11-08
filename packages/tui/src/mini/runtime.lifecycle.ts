@@ -38,6 +38,7 @@ import type {
 } from "./types"
 import { resolveMiniSettings } from "./runtime.boot"
 import { formatModelLabel } from "./variant.shared"
+import type { PendingEditBackend } from "../prompt/pending-edit"
 
 const FOOTER_HEIGHT = 4
 
@@ -78,6 +79,8 @@ export type LifecycleInput = {
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
   onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
+  /** The session backend the pending-prompt edit runs against; see RunFooterOptions.onPendingEdit. */
+  onPendingEdit?: PendingEditBackend
   onSubagentSelect?: (sessionID: string | undefined) => void
   onSubagentInterrupt?: (sessionID: string) => void
 }
@@ -249,6 +252,7 @@ export async function createRuntimeLifecycle(input: LifecycleInput): Promise<Lif
     onVariantSelect: input.onVariantSelect,
     onInterrupt: input.onInterrupt,
     onQueuedPromptAction: input.onQueuedPromptAction,
+    onPendingEdit: input.onPendingEdit,
     onEditorOpen: async ({ value }) => {
       if (closed || renderer.isDestroyed) {
         return

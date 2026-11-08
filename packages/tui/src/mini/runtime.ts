@@ -22,6 +22,9 @@ import {
   resolveSessionInfo,
 } from "./runtime.boot"
 import { createRuntimeLifecycle } from "./runtime.lifecycle"
+import { restoredPromptInput, type ProjectedPrompt } from "../prompt/codec"
+import { createMediaCache } from "../util/media"
+import type { PromptInfo } from "../prompt/history"
 import { cycleVariant, formatModelLabel, resolveVariant } from "./variant.shared"
 import { verbosityPreset } from "./verbosity"
 import type {
@@ -227,6 +230,7 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
     const stream = await state.stream
     stream.handle.settleForm?.(sessionID, formID)
   }
+  const media = createMediaCache(() => state.sdk)
   const shell = await (deps.createRuntimeLifecycle ?? createRuntimeLifecycle)({
     host: input.host,
     getDirectory: () => state.location.directory,
@@ -275,7 +279,10 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
     onFormReply: async (next) => {
       if (state.demo?.formReply(next)) return
       try {
-        await state.sdk.session.form.reply(next, formRequestOptions(next.sessionID === "global" ? next.location : undefined))
+        await state.sdk.session.form.reply(
+          next,
+          formRequestOptions(next.sessionID === "global" ? next.location : undefined),
+        )
       } catch (error) {
         if (!formAlreadySettled(error)) throw error
       }
@@ -284,7 +291,10 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
     onFormCancel: async (next) => {
       if (state.demo?.formCancel(next)) return
       try {
-        await state.sdk.session.form.cancel(next, formRequestOptions(next.sessionID === "global" ? next.location : undefined))
+        await state.sdk.session.form.cancel(
+          next,
+          formRequestOptions(next.sessionID === "global" ? next.location : undefined),
+        )
       } catch (error) {
         if (!formAlreadySettled(error)) throw error
       }
@@ -391,6 +401,37 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
         return
       }
       await state.sdk.session.inbox.update({ sessionID: state.sessionID, inboxID, delivery: action })
+    },
+    onPendingEdit: {
+      sessionID: () => state.sessionID,
+      hold: async (input) => {
+        if (!state.sessionID) return
+        await state.sdk.session.inbox.hold({ sessionID: state.sessionID, ...input })
+      },
+      list: async () => {
+        if (!state.sessionID) return []
+        return state.sdk.session.inbox.list({ sessionID: state.sessionID })
+      },
+      cancel: async (inboxID) => {
+        if (!state.sessionID) return
+        await state.sdk.session.inbox.cancel({ sessionID: state.sessionID, inboxID })
+      },
+      setDelivery: async (inboxID, delivery) => {
+        if (!state.sessionID) return
+        await state.sdk.session.inbox.update({ sessionID: state.sessionID, inboxID, delivery })
+      },
+      admit: (payload) => state.sdk.session.prompt(payload as Parameters<typeof state.sdk.session.prompt>[0]),
+      revert: async () => {
+        if (!state.sessionID) return false
+        const info = await state.sdk.session.get({ sessionID: state.sessionID }).catch(() => undefined)
+        return !!info?.revert
+      },
+      restore: async (payload) => {
+        const prompt = await restoredPromptInput(payload as unknown as ProjectedPrompt, (uri) =>
+          media.read(uri).catch(() => undefined),
+        )
+        return { ...prompt, pasted: [] } as PromptInfo
+      },
     },
     onSubagentInterrupt: (sessionID) => {
       log?.write("send.subagent.interrupt", { sessionID })

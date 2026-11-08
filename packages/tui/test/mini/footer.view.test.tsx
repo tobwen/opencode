@@ -14,6 +14,7 @@ import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import type { FormInfo } from "@opencode/client/promise"
 import { Keymap } from "../../src/context/keymap"
+import type { PendingEditBackend } from "../../src/prompt/pending-edit"
 import type { ClipboardContent, ClipboardService } from "../../src/context/clipboard"
 import {
   RUN_COMMAND_PANEL_ROWS,
@@ -177,6 +178,7 @@ async function renderFooter(
     onMiniSettingChange?: (change: MiniSettingChange) => void
     queuedPrompts?: FooterQueuedPrompt[]
     onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
+    onPendingEdit?: PendingEditBackend
   } = {},
 ) {
   const [view, setView] = createSignal<FooterView>(input.view ?? { type: "prompt" })
@@ -219,6 +221,7 @@ async function renderFooter(
           onCycle={input.onCycle ?? (() => {})}
           onInterrupt={() => false}
           onQueuedPromptAction={input.onQueuedPromptAction}
+          onPendingEdit={input.onPendingEdit}
           onEditorOpen={async () => undefined}
           onInputClear={() => {}}
           onExit={() => {}}
@@ -2636,3 +2639,47 @@ test("direct variant panel renders current variant selector", async () => {
     app.renderer.destroy()
   }
 })
+
+test("an edit ends when its pending prompt disappears, so a later submit goes through", async () => {
+  const submitted: RunPrompt[] = []
+  const app = await renderFooter({
+    height: 12,
+    queuedPrompts: [{ messageID: "m-9", prompt: { text: "edit me", parts: [] }, delivery: "steer" }],
+    onPendingEdit: {
+      list: async () => [{ id: "m-9", type: "user", delivery: "steer", payload: { text: "edit me" } }],
+      cancel: async () => {},
+      setDelivery: async () => {},
+      hold: async () => {},
+      admit: async () => {},
+      sessionID: () => "ses_test",
+      revert: async () => false,
+      restore: async (payload) => ({ text: payload.text, files: [], agents: [], skills: [], pasted: [] }),
+    },
+    onSubmit: (prompt) => {
+      submitted.push(prompt)
+      return true
+    },
+  })
+
+  try {
+    await app.renderOnce()
+    app.mockInput.pressKey("x", { ctrl: true })
+    app.mockInput.pressKey("q")
+    await app.renderOnce()
+    app.mockInput.pressKey("g", { ctrl: true })
+    await Bun.sleep(0)
+    await app.renderOnce()
+    expect(app.renderer.currentFocusedEditor?.plainText).toContain("edit me")
+
+    // The prompt left the queue meanwhile: the edit must end instead of swallowing the next submit.
+    app.setQueuedPrompts([])
+    await app.renderOnce()
+    app.mockInput.typeText("fresh ask")
+    app.mockInput.pressEnter()
+    await Bun.sleep(0)
+    await app.renderOnce()
+    expect(submitted.map((prompt) => prompt.text)).toContain("edit mefresh ask")
+  } finally {
+    app.cleanup()
+  }
+}, 20000)

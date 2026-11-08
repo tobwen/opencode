@@ -183,6 +183,12 @@ test("preserves current navigation defaults", () => {
   expect(config.keybinds.get("prompt.images.view")).toMatchObject([{ key: "<leader>i" }])
 })
 
+test("accepts a keybind left under its old queued name", () => {
+  // The ids were renamed to pending_prompt.*; an existing cli.json must still load instead of throwing.
+  const parsed = TuiKeybind.parse({ "queued_prompt.edit": "ctrl+t" } as never)
+  expect(parsed["pending_prompt.edit"]).toBeDefined()
+})
+
 test("preserves migrated v1 keybind defaults", () => {
   const pairs = [
     ["app.exit", "app_exit"],

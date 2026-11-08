@@ -86,7 +86,52 @@ const encodeSynthetic = Schema.encodeSync(SyntheticPayload)
 const encodeCompaction = Schema.encodeSync(CompactionPayload)
 const decodeMove = Schema.decodeUnknownSync(MovePayload)
 const encodeMove = Schema.encodeSync(MovePayload)
+/**
+ * Pending prompts whose delivery waits at its boundary because a client edits them, keyed by inbox item so an
+ * edit only holds its own prompt. In-memory on purpose: a server restart releases every hold, so no stale
+ * state can keep a loop waiting.
+ */
+const holds = new Map<SessionSchema.ID, Map<SessionMessage.ID, Delivery>>()
 type PendingRef = { readonly id: SessionMessage.ID; readonly sessionID: SessionSchema.ID }
+
+export const held = (sessionID: SessionSchema.ID) => (holds.get(sessionID)?.size ?? 0) > 0
+
+export const hold = (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID, delivery: Delivery) => {
+  const items = holds.get(sessionID) ?? new Map<SessionMessage.ID, Delivery>()
+  items.set(inboxID, delivery)
+  holds.set(sessionID, items)
+}
+
+export const release = (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID) => {
+  const items = holds.get(sessionID)
+  if (!items) return
+  items.delete(inboxID)
+  if (items.size === 0) holds.delete(sessionID)
+}
+
+/**
+ * Waits while a client edits a pending prompt of this scope, so the edit lands before its delivery. The scope
+ * is the one the boundary would promote: steer edits hold the step boundary, queue edits the idle boundary.
+ * short-cut: gives up after 5 minutes and drops the session's holds itself, so a crashed editing client
+ * neither stalls the delivery nor leaves every later boundary waiting again; upgrade to a connection-tied
+ * hold if clients can die without the server noticing.
+ */
+export const awaitHold = Effect.fn("SessionInbox.awaitHold")(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+  scope: Scope,
+) {
+  const waiting = () => {
+    const items = [...(holds.get(sessionID)?.values() ?? [])]
+    return scope === "input" ? items.length > 0 : items.includes(scope)
+  }
+  let waited = 0
+  while (waiting() && (yield* has(db, sessionID, scope)) && waited < 5 * 60_000) {
+    yield* Effect.sleep("100 millis")
+    waited += 100
+  }
+  if (waiting() && waited >= 5 * 60_000) holds.delete(sessionID)
+})
 
 export class LifecycleConflict extends Schema.TaggedError<LifecycleConflict>()("SessionInbox.LifecycleConflict", {
   id: SessionMessage.ID,

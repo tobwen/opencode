@@ -218,10 +218,10 @@ const layer = Layer.effect(
                 Effect.gen(function* () {
                   const selected = yield* prepareContext(sessionID)
                   // Delivery re-plans after preparation; only a fresh turn's entry may take a queued prompt.
-                  const promoted = yield* inbox.promote(
-                    sessionID,
-                    entering && at._tag !== "Continue" ? promotable : "steer",
-                  )
+                  const scope = entering && at._tag !== "Continue" ? promotable : "steer"
+                  // A client editing a pending prompt holds its delivery until the edit is done.
+                  if (SessionInbox.held(sessionID)) yield* SessionInbox.awaitHold(db, sessionID, scope)
+                  const promoted = yield* inbox.promote(sessionID, scope)
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
                   if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
