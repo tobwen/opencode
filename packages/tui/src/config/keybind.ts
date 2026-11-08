@@ -45,7 +45,7 @@ const keybind = (value: Definition["default"], description: string): Definition 
 export const Definitions = {
   leader: keybind(LeaderDefault, "Leader key for keybind combinations"),
 
-  "app.exit": keybind("ctrl+c,ctrl+d,<leader>q", "Exit the application"),
+  "app.exit": keybind("ctrl+c,ctrl+d", "Exit the application"),
   "app.clear": keybind("ctrl+l", "Clear the screen in mini"),
   "app.debug": keybind("none", "Toggle debug panel"),
   "app.console": keybind("none", "Toggle console"),
@@ -133,8 +133,9 @@ export const Definitions = {
   "session.aside": keybind("none", "Ask a side question"),
   "session.cd": keybind("none", "Change working directory"),
   "session.queued_prompts": keybind("<leader>q", "Manage queued prompts"),
-  "queued_prompt.undo": keybind("ctrl+u", "Undo queued prompt"),
-  "queued_prompt.delete": keybind("ctrl+d", "Delete queued prompt"),
+  "pending_prompt.undo": keybind("ctrl+u", "Undo pending prompt"),
+  "pending_prompt.delete": keybind("ctrl+d", "Delete pending prompt"),
+  "pending_prompt.edit": keybind("ctrl+g", "Edit pending prompt"),
   "session.toggle.exploration_grouping": keybind("none", "Toggle related tool call grouping"),
   "session.verbosity.cycle": keybind("none", "Cycle transcript verbosity"),
   "session.child.first": keybind("down", "Toggle subagent picker"),
@@ -315,6 +316,12 @@ export const Definitions = {
 
 type KeybindName = keyof typeof Definitions
 const KeybindNames = new Set<string>(Object.keys(Definitions))
+/** Ids a rename moved; still accepted so an existing cli.json keeps loading instead of failing to parse. */
+const renamedNames: Record<string, string> = {
+  "queued_prompt.undo": "pending_prompt.undo",
+  "queued_prompt.delete": "pending_prompt.delete",
+  "queued_prompt.edit": "pending_prompt.edit",
+}
 
 export const KeybindOverrides = Schema.Struct(
   Object.fromEntries(
@@ -350,11 +357,18 @@ export function defaultValue(name: KeybindName) {
 }
 
 export function parse(keybinds: KeybindOverrides): Keybinds {
-  const invalid = unknownKeys(keybinds)
+  // An explicit binding under the new name wins over one left under the old name.
+  const migrated = Object.entries(keybinds).reduce<Record<string, unknown>>((acc, [name, value]) => {
+    const target = renamedNames[name]
+    if (!target) acc[name] = value
+    else if (!(target in keybinds)) acc[target] = value
+    return acc
+  }, {})
+  const invalid = unknownKeys(migrated)
   if (invalid.length) throw new Error(`Unrecognized keybind${invalid.length === 1 ? "" : "s"}: ${invalid.join(", ")}`)
   return Object.fromEntries(
     Object.entries(Definitions).map(([name, item]) => {
-      const value = decodeBindingValue(keybinds[name as KeybindName] ?? item.default)
+      const value = decodeBindingValue(migrated[name as KeybindName] ?? item.default)
       // "none" inside an array disables that entry instead of becoming the key sequence n-o-n-e.
       return [name, Array.isArray(value) ? value.filter((entry) => entry !== "none") : value]
     }),

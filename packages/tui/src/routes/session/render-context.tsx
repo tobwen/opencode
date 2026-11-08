@@ -32,6 +32,8 @@ export const context = createContext<{
   legacyTurns: () => boolean
   config: ReturnType<typeof useConfig>["data"]
   mutatePending: (action: PendingAction, inboxID: string) => Promise<boolean>
+  /** Starts an in-place edit of a pending prompt; false when it cannot start (gone, already editing, staged revert). */
+  editPending: (inboxID: string) => Promise<boolean>
   pendingDelivery: (inboxID: string) => SessionInbox.Delivery | undefined
   find: {
     /** Set while Find is open with a query. */

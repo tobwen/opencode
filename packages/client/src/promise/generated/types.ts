@@ -4224,6 +4224,15 @@ export type SessionInboxUpdateInput = {
 
 export type SessionInboxUpdateOutput = void
 
+export type SessionInboxHoldInput = {
+  readonly sessionID: string
+  readonly held: boolean
+  readonly inboxID: string
+  readonly delivery: "steer" | "queue"
+}
+
+export type SessionInboxHoldOutput = void
+
 export type SessionGenerateInput = { readonly sessionID: string; readonly prompt: string }
 
 export type SessionGenerateOutput = SessionGenerateResponse["data"]

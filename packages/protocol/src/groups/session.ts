@@ -703,6 +703,25 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
       ),
     )
     .add(
+      HttpApiEndpoint.post("session.inbox.hold", "/api/session/:sessionID/inbox/hold", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({
+          held: Schema.Boolean,
+          inboxID: SessionMessage.ID,
+          delivery: SessionInbox.Delivery,
+        }),
+        success: HttpApiSchema.NoContent,
+        error: SessionNotFoundError,
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.inbox.hold",
+          summary: "Hold inbox delivery",
+          description:
+            "Hold or release delivery of a session's pending steers. While held, a pending steered prompt waits at the next step boundary so a client can finish editing it. Not persisted: a server restart releases every hold, and a hold gives up after five minutes.",
+        }),
+      ),
+    )
+    .add(
       HttpApiEndpoint.get(
         "session.instructions.entry.list",
         "/api/experimental/session/:sessionID/instructions/entries",

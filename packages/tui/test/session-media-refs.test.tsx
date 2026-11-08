@@ -69,11 +69,23 @@ const queuedShot = {
   payload: messages[1],
   time: { created: 4 },
 }
+const queuedPlain = {
+  id: "msg_queued_2",
+  sessionID: session.id,
+  type: "user",
+  delivery: "queue",
+  payload: { text: "Second queued" },
+  time: { created: 5 },
+}
 
 // The requests a rewind makes, logged with their status.
 const MEDIA = `GET /api/experimental/media/${hash}`
 const REVERT = `POST /api/session/${session.id}/revert/stage`
 const CANCEL = `DELETE /api/session/${session.id}/inbox/msg_queued`
+const CANCEL_SECOND = `DELETE /api/session/${session.id}/inbox/msg_queued_2`
+const SEND = `POST /api/session/${session.id}/prompt`
+const HOLD = `POST /api/session/${session.id}/inbox/hold`
+const CANCEL_STEER = `DELETE /api/session/${session.id}/inbox/msg_queued_3`
 const FORK = `POST /api/session/${session.id}/fork`
 const FORKED_REVERT = `POST /api/session/${forked.id}/revert/stage`
 const PROMPT = `POST /api/session/${session.id}/prompt`
@@ -89,6 +101,8 @@ const unavailable: Respond = () => new Response("unavailable", { status: 503 })
 async function openSession(server: {
   inbox?: unknown[]
   messages?: unknown[]
+  /** Serves the inbox instead of `inbox`; lets a test change the list mid-flight. */
+  inboxHook?: () => unknown[]
   plugins?: string[]
   respond?: Record<string, Respond>
   config?: Config.Info
@@ -104,6 +118,20 @@ async function openSession(server: {
     [MEDIA]: image,
     [REVERT]: () => json({ data: session }),
     [CANCEL]: () => new Response(null, { status: 204 }),
+    [CANCEL_SECOND]: () => new Response(null, { status: 204 }),
+    [CANCEL_STEER]: () => new Response(null, { status: 204 }),
+    [HOLD]: () => new Response(null, { status: 204 }),
+    [SEND]: () =>
+      json({
+        data: {
+          id: "msg_admitted",
+          sessionID: session.id,
+          time: { created: 6 },
+          type: "user",
+          delivery: "queue",
+          payload: { text: "admitted" },
+        },
+      }),
     [FORK]: () => json({ data: forked }),
     [FORKED_REVERT]: () => json({ data: forked }),
     ...server.respond,
@@ -132,7 +160,8 @@ async function openSession(server: {
       if (url.pathname === "/api/model")
         return json({ location, data: [{ id: "fixture", providerID: "fixture", name: "Fixture", variants: [] }] })
       if (info && (rest === "" || rest === "/interrupt")) return json({ data: info })
-      if (info && rest === "/inbox") return json({ data: id === session.id ? (server.inbox ?? []) : [] })
+      if (info && rest === "/inbox")
+        return json({ data: id === session.id ? (server.inboxHook?.() ?? server.inbox ?? []) : [] })
       if (info && rest === "/permission") return json({ data: [] })
       // Showing tool files again reads back the ones the store dropped while they were hidden.
       const read = (server.messages as SessionMessageInfo[] | undefined)?.find((item) => rest === `/message/${item.id}`)
@@ -180,8 +209,23 @@ async function undoLast(app: App) {
 async function undoQueued(app: App) {
   app.mockInput.pressKey("x", { ctrl: true })
   app.mockInput.pressKey("q")
-  await app.waitForFrame((frame) => frame.includes("Queued prompts"))
+  await app.waitForFrame((frame) => frame.includes("Pending prompts"))
   app.mockInput.pressKey("u", { ctrl: true })
+  await app.waitForFrame(() => true)
+}
+
+async function editQueued(app: App, key = "g") {
+  app.mockInput.pressKey("x", { ctrl: true })
+  app.mockInput.pressKey("q")
+  await app.waitForFrame((frame) => frame.includes("Pending prompts"))
+  app.mockInput.pressKey(key, { ctrl: true })
+  await app.waitForFrame((frame) => !frame.includes("Pending prompts"))
+}
+
+/** Submits the composer as a queued prompt (<leader>return). */
+async function queueSubmit(app: App) {
+  app.mockInput.pressKey("x", { ctrl: true })
+  app.mockInput.pressEnter()
   await app.waitForFrame(() => true)
 }
 
@@ -261,7 +305,10 @@ test("/undo against a remote server sends the files the server read from its own
 // Starts an undo, leaves the session while its media read waits, then lets the read finish.
 async function undoAfterLeaving(input: { inbox: unknown[]; undo: (app: App) => Promise<void> }) {
   const media = Promise.withResolvers<void>()
-  await using app = await openSession({ inbox: input.inbox, respond: { [MEDIA]: () => media.promise.then(image) } })
+  await using app = await openSession({
+    inbox: input.inbox,
+    respond: { [MEDIA]: () => media.promise.then(() => image()) },
+  })
   await input.undo(app)
   await app.waitForFrame(() => app.calls.length > 0)
   await app.mockInput.typeText("/new")
@@ -403,7 +450,7 @@ for (const queued of [false, true]) {
     const result = await (async () => {
       await using app = await openSession({
         inbox: queued ? [queuedShot] : [],
-        respond: { [MEDIA]: () => media.promise.then(image) },
+        respond: { [MEDIA]: () => media.promise.then(() => image()) },
       })
       if (queued) {
         await undoQueued(app)
@@ -533,3 +580,177 @@ test("without rich media, the palette offers no View media, and a pasted video's
   await until(app, () => composer().includes(videoFixture))
   expect(composer()).not.toContain("[Video")
 })
+test("editing a queued prompt requeues the edited text ahead of the prompts after it", async () => {
+  await using app = await openSession({ inbox: [queuedShot, queuedPlain] })
+  await editQueued(app)
+  await app.mockInput.typeText(" now edited")
+  await queueSubmit(app)
+  const frame = await settled(app, () => app.calls.length === 7)
+
+  // A queue edit now holds its idle-boundary delivery while it is open; the edited copy is admitted first,
+  // then the copy of the prompt behind it, then both originals go, last first - so the edit keeps its
+  // position instead of moving to the tail - and the hold releases at the end.
+  expect(app.calls).toEqual([
+    `${HOLD} 204`,
+    `${MEDIA} 200`,
+    `${SEND} 200`,
+    `${SEND} 200`,
+    `${CANCEL_SECOND} 204`,
+    `${CANCEL} 204`,
+    `${HOLD} 204`,
+  ])
+  expect(frame).not.toContain("editing pending prompt")
+}, 20000)
+
+test("an unchanged queued edit cancels instead of rewriting", async () => {
+  await using app = await openSession({ inbox: [queuedShot] })
+  await editQueued(app)
+  await queueSubmit(app)
+  const frame = await settled(app, () => true)
+
+  expect(app.calls).toEqual([`${HOLD} 204`, `${MEDIA} 200`, `${HOLD} 204`])
+  expect(frame).not.toContain("editing pending prompt")
+}, 20000)
+
+test("an edit whose prompt was delivered meanwhile keeps the typed text and sends nothing", async () => {
+  const inbox = [queuedShot]
+  await using app = await openSession({ inbox })
+  await editQueued(app)
+  await app.mockInput.typeText(" changed")
+  inbox.length = 0
+  await queueSubmit(app)
+  const frame = await settled(app, () => true)
+
+  expect(app.calls).toEqual([`${HOLD} 204`, `${MEDIA} 200`, `${HOLD} 204`])
+  expect(app.renderer.currentFocusedEditor?.plainText).toContain("What is in [Image 1]")
+  expect(frame).not.toContain("editing pending prompt")
+}, 20000)
+
+test("cancelling a queued edit puts the composer back and leaves the queue alone", async () => {
+  await using app = await openSession({ inbox: [queuedShot] })
+  await app.mockInput.typeText("note: ")
+  await editQueued(app)
+  await app.mockInput.pressKey("g", { ctrl: true })
+  await settled(app, () => true)
+
+  expect(app.calls).toEqual([`${HOLD} 204`, `${MEDIA} 200`, `${HOLD} 204`])
+  expect(app.renderer.currentFocusedEditor?.plainText).toBe("note: ")
+}, 20000)
+
+test("a failed edit admission leaves the queue as it was and keeps the edit", async () => {
+  await using app = await openSession({
+    inbox: [queuedShot],
+    respond: { [SEND]: () => json({ _tag: "UnknownError", message: "boom" }, { status: 500 }) },
+  })
+  await editQueued(app)
+  await app.mockInput.typeText("x")
+  await queueSubmit(app)
+  const frame = await settled(app, () => app.calls.length === 4)
+
+  // The hold releases after the failed admission, so the edited original delivers normally.
+  expect(app.calls).toEqual([`${HOLD} 204`, `${MEDIA} 200`, `${SEND} 500`, `${HOLD} 204`])
+  expect(frame).toContain("failed to update the pending prompt")
+  expect(frame).toContain("editing pending prompt")
+}, 20000)
+
+test("a delivery racing the swap withdraws the edited copy instead of delivering twice", async () => {
+  const sent: Array<Record<string, unknown>> = []
+  const inbox = [queuedShot, queuedPlain]
+  await using app = await openSession({
+    // Until the first admission the edited prompt is still pending; afterwards the model has taken it.
+    inboxHook: () => (sent.length === 0 ? inbox : [queuedPlain]),
+    respond: { [SEND]: captureSent(sent, "queue") },
+  })
+  await editQueued(app)
+  await app.mockInput.typeText(" now edited")
+  await queueSubmit(app)
+  const frame = await settled(app, () => frame_text())
+
+  function frame_text() {
+    return app.captureCharFrame().includes("delivered meanwhile")
+  }
+
+  expect(frame).toContain("delivered meanwhile")
+  // Only the untouched prompt behind it was re-admitted; the edited copy was withdrawn again.
+  expect(sent).toHaveLength(2)
+}, 20000)
+
+const steerFixture = {
+  id: "msg_queued_3",
+  sessionID: session.id,
+  type: "user",
+  delivery: "steer",
+  payload: { text: "Steered prompt" },
+  time: { created: 6 },
+}
+
+/** A SEND stub that records each request body, for assertions on what was admitted. */
+function captureSent(sent: Array<Record<string, unknown>>, delivery: string): Respond {
+  return async (request) => {
+    sent.push(JSON.parse(await request.text()))
+    return json({
+      data: {
+        id: "msg_admitted",
+        sessionID: session.id,
+        time: { created: 6 },
+        type: "user",
+        delivery,
+        payload: { text: "admitted" },
+      },
+    })
+  }
+}
+
+test("plain Enter on an edited queued prompt requeues it instead of sending it to the model", async () => {
+  const sent: Array<Record<string, unknown>> = []
+  await using app = await openSession({
+    inbox: [queuedShot, queuedPlain],
+    respond: { [SEND]: captureSent(sent, "queue") },
+  })
+  await editQueued(app)
+  await app.mockInput.typeText(" now edited")
+  app.mockInput.pressEnter()
+  await settled(app, () => app.calls.length === 7)
+
+  expect(app.calls).toEqual([
+    `${HOLD} 204`,
+    `${MEDIA} 200`,
+    `${SEND} 200`,
+    `${SEND} 200`,
+    `${CANCEL_SECOND} 204`,
+    `${CANCEL} 204`,
+    `${HOLD} 204`,
+  ])
+  expect(sent.map((item) => item.delivery)).toEqual(["queue", "queue"])
+}, 20000)
+
+test("plain Enter on an edited steered prompt re-steers it at its position", async () => {
+  const sent: Array<Record<string, unknown>> = []
+  await using app = await openSession({
+    inbox: [steerFixture],
+    respond: { [SEND]: captureSent(sent, "steer") },
+  })
+  await editQueued(app)
+  await app.mockInput.typeText(" edited")
+  app.mockInput.pressEnter()
+  await settled(app, () => app.calls.length === 4)
+
+  // A steer edit holds delivery while it is open; the replacement is admitted before the original is withdrawn,
+  // and the hold releases once the swap is done.
+  expect(app.calls).toEqual([`${HOLD} 204`, `${SEND} 200`, `${CANCEL_STEER} 204`, `${HOLD} 204`])
+  expect(sent.map((item) => item.delivery)).toEqual(["steer"])
+}, 20000)
+
+test("emptying a queued prompt deletes it instead of queueing nothing", async () => {
+  await using app = await openSession({ inbox: [queuedPlain] })
+  await editQueued(app)
+  await app.mockInput.typeText("")
+  for (let press = 0; press < 40; press++) app.mockInput.pressKey("BACKSPACE")
+  await app.renderOnce()
+  await queueSubmit(app)
+  const frame = await settled(app, () => app.calls.includes(`${CANCEL_SECOND} 204`))
+
+  // Nothing left to deliver: the item is withdrawn, nothing is admitted in its place.
+  expect(app.calls.some((call) => call.startsWith(SEND))).toBe(false)
+  expect(frame).not.toContain("editing pending prompt")
+}, 20000)
