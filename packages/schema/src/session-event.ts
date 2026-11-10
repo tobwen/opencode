@@ -179,6 +179,17 @@ export const UsageUpdated = Event.ephemeral({
 })
 export type UsageUpdated = typeof UsageUpdated.Type
 
+/** Announces that an armed `/wait` reached its boundary, so clients start the countdown then, not at the request. */
+export const PauseStarted = Event.ephemeral({
+  type: "session.pause.started",
+  schema: {
+    ...Base,
+    // Always positive: `pause` drops a request of zero seconds instead of arming one.
+    seconds: Schema.Finite,
+  },
+})
+export type PauseStarted = typeof PauseStarted.Type
+
 export const Deleted = Event.durable({
   type: "session.deleted",
   durable: {
@@ -690,6 +701,7 @@ export const Definitions = Event.inventory(
   Archived,
   Unarchived,
   UsageUpdated,
+  PauseStarted,
   Deleted,
   Forked,
   InboxDelivered,
