@@ -71,6 +71,8 @@ import type {
   SessionInboxUpdateOutput,
   SessionInboxHoldInput,
   SessionInboxHoldOutput,
+  SessionPauseInput,
+  SessionPauseOutput,
   SessionGenerateInput,
   SessionGenerateOutput,
   SessionInterruptInput,
@@ -756,6 +758,13 @@ const EndpointSessionInboxHold = (raw: RawClient["server.session"]) => (input: S
     }).pipe(Effect.mapError(mapClientError)),
   )
 
+const EndpointSessionPause = (raw: RawClient["server.session"]) => (input: SessionPauseInput) =>
+  preserveEffect<SessionPauseOutput>()(
+    raw["session.pause"]({ params: { sessionID: input["sessionID"] }, payload: { seconds: input["seconds"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
 const EndpointSessionGenerate = (raw: RawClient["server.session"]) => (input: SessionGenerateInput) =>
   preserveEffect<SessionGenerateOutput>()(
     raw["session.generate"]({ params: { sessionID: input["sessionID"] }, payload: { prompt: input["prompt"] } }).pipe(
@@ -871,6 +880,7 @@ const adaptGroupSession = (raw: RawClient["server.session"]) => ({
     update: EndpointSessionInboxUpdate(raw),
     hold: EndpointSessionInboxHold(raw),
   },
+  pause: EndpointSessionPause(raw),
   generate: EndpointSessionGenerate(raw),
   interrupt: EndpointSessionInterrupt(raw),
   background: EndpointSessionBackground(raw),

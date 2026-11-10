@@ -70,13 +70,20 @@ const PublicInboxInfo = Schema.Union([
   SessionInbox.User,
   SessionInbox.Synthetic,
   SessionInbox.Compaction,
+  SessionInbox.Wait,
   PublicMove,
 ]).annotate({ identifier: "Session.Inbox.Info" })
 
 /** Experimental: the `session.inbox.list` response for clients that opt into `experimental-media-uri`. */
 export const SessionMediaInboxResponse = Schema.Struct({
   data: Schema.Array(
-    Schema.Union([SessionInbox.MediaUser, SessionInbox.Synthetic, SessionInbox.Compaction, PublicMove]).annotate({
+    Schema.Union([
+      SessionInbox.MediaUser,
+      SessionInbox.Synthetic,
+      SessionInbox.Compaction,
+      SessionInbox.Wait,
+      PublicMove,
+    ]).annotate({
       identifier: "Session.Inbox.MediaInfo",
     }),
   ),
@@ -718,6 +725,21 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           summary: "Hold inbox delivery",
           description:
             "Hold or release delivery of a session's pending steers. While held, a pending steered prompt waits at the next step boundary so a client can finish editing it. Not persisted: a server restart releases every hold, and a hold gives up after five minutes.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("session.pause", "/api/session/:sessionID/pause", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({ seconds: NonNegativeInt }),
+        success: HttpApiSchema.NoContent,
+        error: SessionNotFoundError,
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.pause",
+          summary: "Pause the next boundary",
+          description:
+            "Hold the session's next step or idle boundary for the given seconds, so a prompt can be finished before the model continues. A later request with zero seconds releases an active pause at once. Not persisted: a server restart resumes immediately.",
         }),
       ),
     )

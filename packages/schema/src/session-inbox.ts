@@ -38,6 +38,15 @@ export const SyntheticPayload = Schema.Struct({
 export interface CompactionPayload extends Schema.Schema.Type<typeof CompactionPayload> {}
 export const CompactionPayload = Schema.Struct({}).annotate({ identifier: "Session.Inbox.CompactionPayload" })
 
+/**
+ * A `/wait` pause as a queued control item. It appears in the pending list like a prompt, but the runner consumes it
+ * without a model request: a wait is a pause, not a message.
+ */
+export interface WaitPayload extends Schema.Schema.Type<typeof WaitPayload> {}
+export const WaitPayload = Schema.Struct({
+  seconds: Schema.Int.check(Schema.isGreaterThan(0)),
+}).annotate({ identifier: "Session.Inbox.WaitPayload" })
+
 export interface MovePayload extends Schema.Schema.Type<typeof MovePayload> {}
 export const MovePayload = Schema.Struct({
   location: Location.Ref,
@@ -52,9 +61,10 @@ const CompactionItem = Schema.Struct({
   payload: CompactionPayload,
   delivery: Delivery,
 })
+const WaitItem = Schema.Struct({ type: Schema.tag("wait"), payload: WaitPayload, delivery: Delivery })
 const MoveItem = Schema.Struct({ type: Schema.tag("move"), payload: MovePayload, delivery: Delivery })
 
-export const Item = Schema.Union([UserItem, SyntheticItem, CompactionItem, MoveItem]).pipe(
+export const Item = Schema.Union([UserItem, SyntheticItem, CompactionItem, WaitItem, MoveItem]).pipe(
   Schema.toTaggedUnion("type"),
   Schema.annotate({ identifier: "Session.Inbox.Item" }),
 )
@@ -85,17 +95,27 @@ export const Compaction = Schema.Struct({ ...Enqueued, ...CompactionItem.fields 
   identifier: "Session.Inbox.Compaction",
 })
 
+export interface Wait extends Schema.Schema.Type<typeof Wait> {}
+export const Wait = Schema.Struct({ ...Enqueued, ...WaitItem.fields }).annotate({ identifier: "Session.Inbox.Wait" })
+
+/** A control item: consumed by the runner, never turned into a message. */
+export const Control = Schema.Union([Compaction, Wait]).pipe(
+  Schema.toTaggedUnion("type"),
+  Schema.annotate({ identifier: "Session.Inbox.Control" }),
+)
+export type Control = typeof Control.Type
+
 export interface Move extends Schema.Schema.Type<typeof Move> {}
 export const Move = Schema.Struct({ ...Enqueued, ...MoveItem.fields }).annotate({ identifier: "Session.Inbox.Move" })
 
-export const Info = Schema.Union([User, Synthetic, Compaction, Move]).pipe(
+export const Info = Schema.Union([User, Synthetic, Compaction, Wait, Move]).pipe(
   Schema.toTaggedUnion("type"),
   Schema.annotate({ identifier: "Session.Inbox.Info" }),
 )
 export type Info = typeof Info.Type
 
 /** {@link Info} with {@link MediaUser} for clients that opt into `experimental-media-uri`. */
-export const MediaInfo = Schema.Union([MediaUser, Synthetic, Compaction, Move]).pipe(
+export const MediaInfo = Schema.Union([MediaUser, Synthetic, Compaction, Wait, Move]).pipe(
   Schema.toTaggedUnion("type"),
   Schema.annotate({ identifier: "Session.Inbox.MediaInfo" }),
 )

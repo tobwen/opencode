@@ -24,6 +24,7 @@ import {
 import { SessionEvent } from "./event.js"
 import { SessionExecution } from "./execution.js"
 import { SessionInbox } from "./inbox.js"
+import { SessionPause } from "./pause.js"
 import { SessionMessage } from "./message.js"
 import { SessionPrompt } from "./prompt.js"
 import { CodeModeRepl } from "../codemode/repl.js"
@@ -184,6 +185,26 @@ export const make = Effect.fn("Session.make")(function* () {
           : SessionInbox.release(input.sessionID, input.inboxID),
       ),
   )
+  /**
+   * Pauses the session's next boundary (the `/wait` command); 0 resumes at once. Not persisted.
+   *
+   * A waiting session gets a `wait` control item in its inbox, so the wait is visible in the pending list and can be
+   * deleted there. The runner consumes that item without a model request, so the model never sees it.
+   */
+  const pauseSession = Effect.fn("Session.pauseSession")(function* (sessionID: SessionSchema.ID, seconds: number) {
+    yield* get(sessionID)
+    const result = yield* SessionPause.pause(sessionID, seconds)
+    // Replace a queued wait rather than stacking two: the newest request is the one the user means.
+    // Releasing also clears the item, or it would start a pause the user just cancelled. Cleanup failures are
+    // harmless: the item left the inbox while we looked, or the pause is already gone.
+    yield* Effect.gen(function* () {
+      for (const item of yield* admission.list(sessionID))
+        if (item.type === "wait") yield* admission.cancel({ id: item.id, sessionID })
+    }).pipe(Effect.ignore)
+    if (seconds <= 0) return
+    if (result.restarted) yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds })
+    yield* admission.admitWait({ sessionID, seconds, delivery: "queue" }).pipe(Effect.ignore)
+  })
   const prompt = Effect.fn("Session.prompt")(
     (sessionID: SessionSchema.ID, input: PromptRequest, onAccepted?: Effect.Effect<void>) =>
       Effect.uninterruptibleMask((restore) =>
@@ -394,6 +415,7 @@ export const make = Effect.fn("Session.make")(function* () {
     steerInbox,
     queueInbox,
     holdInbox,
+    pauseSession,
     revert,
   }
 
@@ -422,6 +444,7 @@ export const make = Effect.fn("Session.make")(function* () {
     const queueInbox = operations.queueInbox.bind(undefined, sessionID)
     const holdInbox = (input: { held: boolean; inboxID: SessionMessage.ID; delivery: SessionInbox.Delivery }) =>
       operations.holdInbox({ sessionID, ...input })
+    const pauseSession = operations.pauseSession.bind(undefined, sessionID)
     const stage = operations.revert.stage.bind(undefined, sessionID)
     const clear = operations.revert.clear.bind(undefined, sessionID)
     const commit = operations.revert.commit.bind(undefined, sessionID)
@@ -452,6 +475,7 @@ export const make = Effect.fn("Session.make")(function* () {
       steerInbox,
       queueInbox,
       holdInbox,
+      pauseSession,
       revert,
     }
   }

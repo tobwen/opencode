@@ -18,6 +18,8 @@ import {
   SyntheticPayload,
   User,
   UserPayload,
+  Wait,
+  WaitPayload,
 } from "@opencode/schema/session-inbox"
 import { Database } from "../database/database.js"
 import { Bus } from "../bus.js"
@@ -61,6 +63,8 @@ export {
   SyntheticPayload,
   User,
   UserPayload,
+  Wait,
+  WaitPayload,
 }
 
 /**
@@ -86,6 +90,8 @@ const encodeSynthetic = Schema.encodeSync(SyntheticPayload)
 const encodeCompaction = Schema.encodeSync(CompactionPayload)
 const decodeMove = Schema.decodeUnknownSync(MovePayload)
 const encodeMove = Schema.encodeSync(MovePayload)
+const decodeWait = Schema.decodeUnknownSync(WaitPayload)
+const encodeWait = Schema.encodeSync(WaitPayload)
 /**
  * Pending prompts whose delivery waits at its boundary because a client edits them, keyed by inbox item so an
  * edit only holds its own prompt. In-memory on purpose: a server restart releases every hold, so no stale
@@ -307,6 +313,18 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     )
   })
 
+  const admitWait = Effect.fn("SessionInbox.admitWait")(function* (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly seconds: number
+    readonly delivery: Delivery
+  }) {
+    return yield* admit({
+      id: SessionMessage.ID.create(),
+      sessionID: input.sessionID,
+      item: { type: "wait", payload: { seconds: input.seconds }, delivery: input.delivery },
+    })
+  })
+
   const cancel = Effect.fn("SessionInbox.cancel")((input: PendingRef) =>
     publishMutation(
       input,
@@ -356,6 +374,7 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     reconcile,
     admit,
     admitCompaction,
+    admitWait,
     cancel,
     steer,
     queue,
@@ -390,7 +409,9 @@ export const projectAdmitted = Effect.fn("SessionInbox.projectAdmitted")(functio
         ? encodeSynthetic(request.item.payload)
         : request.item.type === "compaction"
           ? encodeCompaction(request.item.payload)
-          : encodeMove(request.item.payload)
+          : request.item.type === "wait"
+            ? encodeWait(request.item.payload)
+            : encodeMove(request.item.payload)
   const stored = yield* db
     .insert(SessionInboxTable)
     .values({
@@ -437,7 +458,7 @@ export const projectDelivered = Effect.fn("SessionInbox.projectDelivered")(funct
 export type Delivered =
   | { readonly id: SessionMessage.ID; readonly type: "user"; readonly payload: SessionStored.UserPayload }
   | { readonly id: SessionMessage.ID; readonly type: "synthetic"; readonly payload: SyntheticPayload }
-  | { readonly id: SessionMessage.ID; readonly type: "compaction" | "move" }
+  | { readonly id: SessionMessage.ID; readonly type: "compaction" | "move" | "wait" }
 
 const delivered = (row: typeof SessionInboxTable.$inferSelect): Delivered => {
   if (row.type === "user") return { id: row.id, type: "user", payload: decodeStoredUser(row.payload) }
@@ -535,7 +556,7 @@ export type Prompt = {
   readonly delivery: Delivery
 }
 
-/** A pending control the runner handles itself; only a move's payload is read. */
+/** A pending control the runner handles itself; only a move's and a wait's payload is read. */
 export type Control =
   | { readonly id: SessionMessage.ID; readonly type: "compaction"; readonly delivery: Delivery }
   | {
@@ -543,6 +564,12 @@ export type Control =
       readonly type: "move"
       readonly delivery: Delivery
       readonly payload: MovePayload
+    }
+  | {
+      readonly id: SessionMessage.ID
+      readonly type: "wait"
+      readonly delivery: Delivery
+      readonly payload: WaitPayload
     }
 
 /** What a boundary decides on. */
@@ -585,6 +612,7 @@ const kind = (type: Item["type"]): "prompt" | "control" => {
     case "synthetic":
       return "prompt"
     case "compaction":
+    case "wait":
     case "move":
       return "control"
     default:
@@ -701,6 +729,8 @@ const promotion = (
   row: Pick<typeof SessionInboxTable.$inferSelect, "id" | "type" | "delivery" | "payload">,
 ): Promotion => {
   if (row.type === "move") return { id: row.id, type: "move", delivery: row.delivery, payload: decodeMove(row.payload) }
+  // A wait is a control whose duration the runner reads, like a move's destination.
+  if (row.type === "wait") return { id: row.id, type: "wait", delivery: row.delivery, payload: decodeWait(row.payload) }
   if (row.type === "compaction") return { id: row.id, type: "compaction", delivery: row.delivery }
   return { id: row.id, type: row.type, delivery: row.delivery }
 }
