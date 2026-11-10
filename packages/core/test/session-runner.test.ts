@@ -38,6 +38,7 @@ import { StepFailedError } from "@opencode/core/session/error"
 import { SessionEvent } from "@opencode/core/session/event"
 import { SessionCompaction } from "@opencode/core/session/compaction"
 import { SessionInbox } from "@opencode/core/session/inbox"
+import { SessionPause } from "@opencode/core/session/pause"
 import { SessionMessage } from "@opencode/core/session/message"
 import { SessionModelTransport } from "@opencode/core/session/model-transport"
 import { Money } from "@opencode/schema/money"
@@ -5632,6 +5633,65 @@ describe("SessionRunnerLLM", () => {
     yield* TestClock.adjust("5 minutes")
     yield* TestClock.adjust("1 second")
     expect(SessionInbox.held(sessionID)).toBe(false)
+  })
+
+  scenario("a wait pause starts at the next boundary and then holds for its full duration", function* (s) {
+    yield* SessionPause.pause(sessionID, 30)
+    // Typed during work: nothing counts down until the boundary consumes the request.
+    yield* TestClock.adjust("20 seconds")
+    const started = yield* SessionPause.start(sessionID)
+    expect(started).toEqual({ seconds: 30 })
+    const done = yield* Deferred.make<void>()
+    yield* SessionPause.awaitDeadline(sessionID).pipe(Effect.andThen(Deferred.succeed(done, void 0)), Effect.forkChild)
+    yield* TestClock.adjust("25 seconds")
+    expect(yield* Deferred.isDone(done)).toBe(false)
+    // The full 30 seconds run from the boundary, not the 20 that already passed before it.
+    yield* TestClock.adjust("5 seconds")
+    yield* TestClock.adjust("1 second")
+    yield* Deferred.await(done)
+  })
+
+  scenario("a later wait 0 releases an open pause at once", function* (s) {
+    yield* SessionPause.pause(sessionID, 30)
+    yield* SessionPause.start(sessionID)
+    const done = yield* Deferred.make<void>()
+    yield* SessionPause.awaitDeadline(sessionID).pipe(Effect.andThen(Deferred.succeed(done, void 0)), Effect.forkChild)
+    yield* TestClock.adjust("250 millis")
+    expect(yield* Deferred.isDone(done)).toBe(false)
+    yield* SessionPause.pause(sessionID, 0)
+    yield* TestClock.adjust("250 millis")
+    yield* Deferred.await(done)
+  })
+
+  scenario("releasing an armed pause before its boundary never starts one", function* (s) {
+    yield* SessionPause.pause(sessionID, 30)
+    yield* SessionPause.pause(sessionID, 0)
+    expect(yield* SessionPause.start(sessionID)).toBe(undefined)
+  })
+
+  scenario("a wait typed while a pause runs replaces it instead of queueing a second one", function* (s) {
+    yield* SessionPause.pause(sessionID, 30)
+    yield* SessionPause.start(sessionID)
+    const done = yield* Deferred.make<void>()
+    yield* SessionPause.awaitDeadline(sessionID).pipe(Effect.andThen(Deferred.succeed(done, void 0)), Effect.forkChild)
+    yield* TestClock.adjust("5 seconds")
+
+    // The replacing request restarts the countdown from now, and is consumed here.
+    const replaced = yield* SessionPause.pause(sessionID, 10)
+    expect(replaced).toEqual({ restarted: true })
+    yield* TestClock.adjust("9 seconds")
+    expect(yield* Deferred.isDone(done)).toBe(false)
+    yield* TestClock.adjust("2 seconds")
+    yield* Deferred.await(done)
+    // Nothing is left for the next boundary: the second wait did not queue up.
+    expect(yield* SessionPause.start(sessionID)).toBe(undefined)
+  })
+
+  scenario("a wait typed before the boundary replaces the armed one without restarting anything", function* (s) {
+    yield* SessionPause.pause(sessionID, 30)
+    const replaced = yield* SessionPause.pause(sessionID, 10)
+    expect(replaced).toEqual({ restarted: false })
+    expect(yield* SessionPause.start(sessionID)).toEqual({ seconds: 10 })
   })
 
   scenario("durably fails local tools left running by a prior process before continuing", function* (s) {

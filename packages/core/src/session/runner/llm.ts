@@ -18,6 +18,7 @@ import { CodeModeRepl } from "../../codemode/repl.js"
 import { SessionContext } from "../context.js"
 import { SessionEvent } from "../event.js"
 import { SessionInbox } from "../inbox.js"
+import { SessionPause } from "../pause.js"
 import { SessionBackground } from "../background.js"
 import { Job } from "../../job.js"
 import { SessionHistory } from "../history.js"
@@ -134,6 +135,8 @@ const layer = Layer.effect(
                         ])
                       }),
                     )
+                  if (item.type === "wait")
+                    yield* bus.publish(SessionEvent.InboxDelivered, { sessionID, inboxID: item.id })
                   return next
                 }),
               )
@@ -149,6 +152,12 @@ const layer = Layer.effect(
               // The destination drain picks up unforced: the move itself was this boundary's work.
               if (pending._tag === "Control" && pending.item.type === "move")
                 return DrainResult.Moved({ at: at._tag === "Fresh" ? { _tag: "Fresh", forced: false } : at })
+              if (pending._tag === "Control" && pending.item.type === "wait") {
+                // A wait is a control, not a prompt: hold here and continue the same boundary afterwards.
+                yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: pending.item.payload.seconds })
+                yield* SessionPause.pauseUntil(sessionID, pending.item.payload.seconds)
+                continue
+              }
               if (pending._tag === "Control") {
                 const inputID = pending.item.id
                 const compacted = yield* restore(
@@ -217,6 +226,12 @@ const layer = Layer.effect(
               const ready = yield* restore(
                 Effect.gen(function* () {
                   const selected = yield* prepareContext(sessionID)
+                  // A `/wait` pause starts at this boundary, not when it was typed, and holds the action that follows.
+                  const paused = yield* SessionPause.start(sessionID)
+                  if (paused) {
+                    yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: paused.seconds })
+                    yield* SessionPause.awaitDeadline(sessionID)
+                  }
                   // Delivery re-plans after preparation; only a fresh turn's entry may take a queued prompt.
                   const scope = entering && at._tag !== "Continue" ? promotable : "steer"
                   // A client editing a pending prompt holds its delivery until the edit is done.

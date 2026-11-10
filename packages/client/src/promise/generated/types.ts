@@ -126,6 +126,8 @@ export type SessionStructuredError = {
   retryAfterMs?: number
 }
 
+export type SessionInboxWaitPayload = { seconds: number }
+
 export type SessionInterruptResponse = { interrupted: boolean }
 
 export type FormID = string
@@ -728,6 +730,15 @@ export type SessionMessageIdle = {
   type: "idle"
   outcome: "succeeded" | "failed" | "interrupted"
   error?: SessionStructuredError
+}
+
+export type SessionInboxWait = {
+  id: SessionMessageID
+  sessionID: SessionID
+  time: { created: number }
+  type: "wait"
+  payload: SessionInboxWaitPayload
+  delivery: SessionInboxDelivery
 }
 
 export type FormNumberField = {
@@ -2121,6 +2132,15 @@ export type SessionUsageUpdated = {
   data: { sessionID: SessionID; cost: MoneyUSD; tokens: TokenUsageInfo }
 }
 
+export type SessionPauseStarted = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "session.pause.started"
+  location?: LocationRef
+  data: { sessionID: SessionID; seconds: number }
+}
+
 export type SessionTextDelta = {
   id: EventID
   created: number
@@ -3195,6 +3215,7 @@ export type SessionInboxItem =
   | { type: "user"; payload: SessionInboxUserPayload1; delivery: SessionInboxDelivery }
   | { type: "synthetic"; payload: SessionInboxSyntheticPayload1; delivery: SessionInboxDelivery }
   | { type: "compaction"; payload: SessionInboxCompactionPayload; delivery: SessionInboxDelivery }
+  | { type: "wait"; payload: SessionInboxWaitPayload; delivery: SessionInboxDelivery }
   | { type: "move"; payload: SessionInboxMovePayload1; delivery: SessionInboxDelivery }
 
 export type SessionMessageAssistantTool1 = {
@@ -3290,7 +3311,12 @@ export type AutomationInfo = {
   time: { created: number; updated: number }
 }
 
-export type SessionInboxInfo = SessionInboxUser | SessionInboxSynthetic | SessionInboxCompaction | SessionInboxMove
+export type SessionInboxInfo =
+  | SessionInboxUser
+  | SessionInboxSynthetic
+  | SessionInboxCompaction
+  | SessionInboxWait
+  | SessionInboxMove
 
 export type SessionMessageAssistant = {
   id: SessionMessageID
@@ -3490,6 +3516,7 @@ export type V2Event =
   | SessionArchived
   | SessionUnarchived
   | SessionUsageUpdated
+  | SessionPauseStarted
   | SessionDeleted
   | SessionForked
   | SessionInboxDelivered
@@ -4203,6 +4230,10 @@ export type SessionInboxHoldInput = {
 }
 
 export type SessionInboxHoldOutput = void
+
+export type SessionPauseInput = { readonly sessionID: string; readonly seconds: number }
+
+export type SessionPauseOutput = void
 
 export type SessionGenerateInput = { readonly sessionID: string; readonly prompt: string }
 
@@ -5131,6 +5162,7 @@ export type EventSubscribeInput = {
         | "session.archived"
         | "session.unarchived"
         | "session.usage.updated"
+        | "session.pause.started"
         | "session.deleted"
         | "session.forked"
         | "session.inbox.delivered"

@@ -636,6 +636,15 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         }),
       )
       .handle(
+        "session.pause",
+        Effect.fn(function* (ctx) {
+          yield* session
+            .pauseSession({ sessionID: ctx.params.sessionID, seconds: ctx.payload.seconds })
+            .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
         "session.inbox.hold",
         Effect.fn(function* (ctx) {
           yield* session.holdInbox({

@@ -1294,6 +1294,32 @@ export function Session(props: {
     },
   ]
 
+  // `/wait` shows its countdown in the composer; the server arms the request and only starts it at the next
+  // boundary, so the event - not the keystroke - decides when the countdown begins.
+  const DEFAULT_WAIT_SECONDS = 30
+  const [waitDeadline, setWaitDeadline] = createSignal<number>()
+  const [waitTick, setWaitTick] = createSignal(0)
+  const waitLeft = () => {
+    const deadline = waitDeadline()
+    return deadline === undefined ? 0 : Math.max(0, deadline - Date.now())
+  }
+  // Four ticks a second keep the spinner moving and drop the seconds once per second.
+  createEffect(() => {
+    if (waitDeadline() === undefined) return
+    const timer = setInterval(() => {
+      setWaitTick((value) => value + 1)
+      if (waitLeft() <= 0) setWaitDeadline(undefined)
+    }, 250)
+    onCleanup(() => clearInterval(timer))
+  })
+  const waitSpinner = () => ["-", "\\", "|", "/"][waitTick() % 4]
+  onCleanup(
+    data.on("session.pause.started", (event) => {
+      if (event.data.sessionID !== route.sessionID) return
+      setWaitDeadline(Date.now() + event.data.seconds * 1000)
+    }),
+  )
+
   const baseCommands = createMemo(() => [
     {
       title: "Rename session",
@@ -1308,6 +1334,28 @@ export function Session(props: {
             ? client.api.session.update({ sessionID: route.sessionID, title })
             : data.session.title.generate(route.sessionID)
         ).catch((error) => toast.error(error))
+      },
+    },
+    {
+      title: "Wait before the next action",
+      id: "session.wait",
+      group: "Session",
+      slash: { name: "wait", arguments: true as const },
+      run: (input?: string) => {
+        const raw = input?.trim() ?? ""
+        // A bare `/wait` waits the default. Only a whole number is accepted; anything else is
+        // rejected instead of silently falling back, so a typo cannot start an unexpected pause.
+        const seconds = raw === "" ? DEFAULT_WAIT_SECONDS : Number(raw)
+        if (!Number.isInteger(seconds) || seconds < 0) {
+          toast.show({ message: "Usage: /wait [seconds] - default 30, 0 releases an active pause", variant: "warning" })
+          return
+        }
+        // The countdown starts when the server reaches the boundary and announces it; a toast would cover it.
+        if (seconds === 0) setWaitDeadline(undefined)
+        void client.api.session.pause({ sessionID: route.sessionID, seconds }).catch((error) => {
+          setWaitDeadline(undefined)
+          toast.error(error)
+        })
       },
     },
     {
@@ -1891,6 +1939,31 @@ export function Session(props: {
               </Show>
             </box>
             <box flexShrink={0}>
+              <Show when={waitLeft() > 0}>
+                <box
+                  marginBottom={1}
+                  border={["left"]}
+                  borderColor={theme.border.base}
+                  customBorderChars={SplitBorder.customBorderChars}
+                >
+                  <box
+                    width="100%"
+                    paddingTop={1}
+                    paddingBottom={1}
+                    paddingLeft={2}
+                    paddingRight={2}
+                    backgroundColor={theme.background.raised.base}
+                    flexDirection="row"
+                  >
+                    <text fg={theme.text.muted} wrapMode="none" truncate flexGrow={1} flexShrink={1} minWidth={0}>
+                      <span style={{ fg: theme.text.base }}>
+                        {`Waiting ${Math.ceil(waitLeft() / 1000)}s ${waitSpinner()}`}
+                      </span>
+                      <span style={{ fg: theme.text.muted }}>{" before the next action - /wait 0 continues now"}</span>
+                    </text>
+                  </box>
+                </box>
+              </Show>
               <Show when={pendingEdit.editing()}>
                 <box
                   marginBottom={1}
@@ -2041,6 +2114,9 @@ function SessionEntryView(props: { row: SessionEntry; message: SessionRowViewPro
       </Match>
       <Match when={props.row.type === "compaction-queued"}>
         <CompactionQueued />
+      </Match>
+      <Match when={props.row.type === "wait-queued" ? props.row : undefined}>
+        {(row) => <WaitQueued seconds={row().seconds} />}
       </Match>
       <Match when={props.row.type === "part" ? props.row : undefined}>
         {(row) => <SessionPartView partRef={row().ref} message={props.message} images={props.images} />}
@@ -2612,6 +2688,20 @@ function CompactionQueued() {
       <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
         <text fg={theme.text.muted}>◇</text>
         <text fg={theme.text.muted}>Compaction queued</text>
+      </box>
+      <box border={["top"]} borderColor={theme.border.base} flexGrow={1} />
+    </box>
+  )
+}
+
+function WaitQueued(props: { seconds: number }) {
+  const theme = useTheme()
+  return (
+    <box flexDirection="row" alignItems="center">
+      <box border={["top"]} borderColor={theme.border.base} flexGrow={1} />
+      <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1}>
+        <text fg={theme.text.muted}>◷</text>
+        <text fg={theme.text.muted}>{`Wait ${props.seconds}s queued`}</text>
       </box>
       <box border={["top"]} borderColor={theme.border.base} flexGrow={1} />
     </box>

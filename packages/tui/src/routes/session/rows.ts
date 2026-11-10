@@ -80,9 +80,11 @@ export function createSessionRows(
     rows.splice(
       position === -1 ? rows.length : position,
       0,
-      ...pending
-        .filter((item) => item.type === "compaction")
-        .map((item): SessionRow => ({ type: "compaction-queued", inboxID: item.id })),
+      ...pending.flatMap((item): SessionRow[] => {
+        if (item.type === "compaction") return [{ type: "compaction-queued", inboxID: item.id }]
+        if (item.type === "wait") return [{ type: "wait-queued", inboxID: item.id, seconds: item.payload.seconds }]
+        return []
+      }),
     )
     return rows
   }
@@ -339,6 +341,8 @@ function rowKey(row: SessionRow) {
     case "assistant-footer":
       return JSON.stringify([row.type, row.messageID])
     case "compaction-queued":
+      return JSON.stringify([row.type, row.inboxID])
+    case "wait-queued":
       return JSON.stringify([row.type, row.inboxID])
     case "turn-usage":
       return JSON.stringify([row.type, row.messageIDs[0]])

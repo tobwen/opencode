@@ -65,6 +65,8 @@ import type {
   SessionInboxUpdateOutput,
   SessionInboxHoldInput,
   SessionInboxHoldOutput,
+  SessionPauseInput,
+  SessionPauseOutput,
   SessionGenerateInput,
   SessionGenerateOutput,
   SessionInterruptInput,
@@ -1019,6 +1021,18 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+      pause: (input: SessionPauseInput, requestOptions?: RequestOptions) =>
+        request<SessionPauseOutput>(
+          {
+            method: "POST",
+            path: `/api/session/${encodeURIComponent(input.sessionID)}/pause`,
+            body: { seconds: input["seconds"] },
+            successStatus: 204,
+            declaredStatuses: [400, 401, 404],
+            empty: true,
+          },
+          requestOptions,
+        ),
       generate: (input: SessionGenerateInput, requestOptions?: RequestOptions) =>
         request<{ readonly data: SessionGenerateOutput }>(
           {

@@ -199,7 +199,11 @@ export interface Interface {
     readonly inboxID: SessionMessage.ID
     readonly delivery: SessionInbox.Delivery
   }) => Effect.Effect<void>
-  /**
+  /** Pauses the session's next boundary; 0 resumes at once. Not persisted. */
+  readonly pauseSession: (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly seconds: number
+  }) => Effect.Effect<void, NotFoundError>  /**
    * Durable, ordered session log read. Replays durable session bus after
    * the exclusive `after` cursor, emits a `Synced` marker at the captured
    * replay watermark, then continues live when `follow` is set.
@@ -518,6 +522,7 @@ const layer = Layer.effect(
           inboxID: input.inboxID,
           delivery: input.delivery,
         }),
+      pauseSession: (input) => sessions.forSession(input.sessionID).pauseSession(input.seconds),
       log: (input) =>
         Stream.unwrap(
           result
