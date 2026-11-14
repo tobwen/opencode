@@ -62,11 +62,13 @@ export function Sidebar(props: { sessionID: string; collapsed: boolean; onToggle
             scrollAcceleration={scrollAcceleration()}
             // The sidebar only scrolls vertically; a horizontal bar steals a row during initial layout.
             horizontalScrollbarOptions={{ visible: false }}
+            // OpenTUI ignores right/top on the bar itself (ScrollBoxBar keys), so reserve one column
+            // on the scrollbox for the overlay bar instead: the bar paints into it and the content
+            // keeps its width via the zero viewport padding.
+            paddingRight={1}
+            viewportOptions={{ paddingRight: 0 }}
             verticalScrollbarOptions={{
-              // Use the content's reserved right padding instead of changing its width when the bar toggles.
               position: "absolute",
-              right: 0,
-              top: 0,
               width: 1,
               height: "100%",
               trackOptions: {
