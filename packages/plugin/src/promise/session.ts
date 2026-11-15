@@ -147,7 +147,11 @@ export interface SessionWebSocketReceive {
   frame: string
 }
 
-export type SessionRetryDecision = { retry: false } | { retry: true; delay: number }
+/**
+ * The wait before the next attempt. `retries` raises the budget for the whole call; the core keeps
+ * the highest value any hook asked for and caps it (see model-retry.ts).
+ */
+export type SessionRetryDecision = { retry: false } | { retry: true; delay: number; retries?: number }
 
 export interface SessionRetry {
   readonly sessionID: Session.ID

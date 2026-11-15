@@ -19,13 +19,15 @@ const retryAfter = (input: Input) => {
   return undefined
 }
 
-// Exponential from 2s capped at 10s per gap, for 10 retries: 2, 4, 8, then 10 × 7, about 84s of
-// waiting when every attempt fails (67–101s with jitter). `min` takes the faster schedule, so the
-// cap applies per gap; `max` with `recurs` bounds the count.
-const schedule = Schedule.max([
-  Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]),
-  Schedule.recurs(10),
-]).pipe(
+/** Retries a model call gets when no plugin raises the budget. */
+export const DEFAULT_RETRIES = 10
+/** Upper bound for a raised budget, so a buggy plugin cannot keep a failing call alive forever. */
+export const MAX_RETRIES = 100
+
+// Exponential from 2s capped at 10s per gap: 2, 4, 8, then 10s. The count is not part of the
+// schedule; the caller's budget below ends the retries. `min` takes the faster schedule, so the
+// cap applies per gap.
+const schedule = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]).pipe(
   Schedule.jittered,
   Schedule.setInputType<Input>(),
   Schedule.modifyDelay(({ input, duration: delay }) => {
@@ -72,35 +74,47 @@ const unreachableSchedule = Schedule.max([
 // dead provider hold a call for most of an hour. Cap those attempts well below it.
 const MAX_TIMEOUT_RETRIES = 3
 
-export const policy = Effect.gen(function* () {
-  const step = yield* Schedule.toStep(schedule)
-  const unreachable = yield* Schedule.toStep(unreachableSchedule)
-  let attempt = 1
-  let timeouts = 0
-  return (input: Input) =>
-    Effect.gen(function* () {
-      if (isCertificateFailure(input.cause.reason)) return undefined
-      const now = yield* Clock.currentTimeMillis
-      // Unreachable failures don't spend the general allowance, so a flaky link that also drops streams keeps it.
-      const next = yield* (input.retry && isUnreachable(input.cause) ? unreachable : step)(now, input).pipe(
-        Pull.catchDone(() => Effect.succeed(undefined)),
-      )
-      if (!next) return undefined
-      const [, duration] = next
-      attempt++
-      if (input.cause.reason._tag === "Timeout") timeouts++
-      return {
-        attempt,
-        delay: Math.ceil(Duration.toMillis(duration)),
-        retry: input.retry && timeouts <= MAX_TIMEOUT_RETRIES,
-      }
-    })
-})
+/**
+ * Retry policy for one model call. `retries` is read on every failure, so a caller may raise the
+ * budget while the call runs.
+ */
+export const policy = (retries: () => number = () => DEFAULT_RETRIES) =>
+  Effect.gen(function* () {
+    const step = yield* Schedule.toStep(schedule)
+    const unreachable = yield* Schedule.toStep(unreachableSchedule)
+    let attempt = 1
+    // The general allowance counts only the retries that spend it; an unreachable host has its own budget.
+    let general = 0
+    let timeouts = 0
+    return (input: Input) =>
+      Effect.gen(function* () {
+        if (isCertificateFailure(input.cause.reason)) return undefined
+        const now = yield* Clock.currentTimeMillis
+        const unreachableFailure = input.retry && isUnreachable(input.cause)
+        if (!unreachableFailure) {
+          if (general >= Math.min(retries(), MAX_RETRIES)) return undefined
+          general++
+        }
+        // Unreachable failures don't spend the general allowance, so a flaky link that also drops streams keeps it.
+        const next = yield* (unreachableFailure ? unreachable : step)(now, input).pipe(
+          Pull.catchDone(() => Effect.succeed(undefined)),
+        )
+        if (!next) return undefined
+        const [, duration] = next
+        attempt++
+        if (input.cause.reason._tag === "Timeout") timeouts++
+        return {
+          attempt,
+          delay: Math.ceil(Duration.toMillis(duration)),
+          retry: input.retry && timeouts <= MAX_TIMEOUT_RETRIES,
+        }
+      })
+  })
 
 /** Retry a buffered model call from scratch; failed attempts never contribute to its returned output. */
 export const retry = <A, R>(effect: Effect.Effect<A, AIError, R>) =>
   Effect.gen(function* () {
-    const decide = yield* policy
+    const decide = yield* policy()
     while (true) {
       const result = yield* Effect.result(effect)
       if (result._tag === "Success") return result.success
@@ -132,7 +146,7 @@ const notRun = (error: AIError) => {
 /** Retry a one-shot call only when the provider clearly didn't run it: rate limits, overload, unreachable hosts. */
 export const retryOneShot = <A, R>(effect: Effect.Effect<A, AIError, R>) =>
   Effect.gen(function* () {
-    const decide = yield* policy
+    const decide = yield* policy()
     let retries = 0
     while (true) {
       const result = yield* Effect.result(effect)

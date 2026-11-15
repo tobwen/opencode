@@ -29,7 +29,9 @@ export interface Decision {
 
 export const policy = (sessionID: SessionSchema.ID) =>
   Effect.gen(function* () {
-    const decide = yield* ModelRetry.policy
+    // A plugin may raise this while the call runs, so the budget is read on every decision.
+    let retries = ModelRetry.DEFAULT_RETRIES
+    const decide = yield* ModelRetry.policy(() => retries)
     return (input: Input) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
@@ -44,6 +46,8 @@ export const policy = (sessionID: SessionSchema.ID) =>
         }
         yield* input.hook(event)
         if (!event.decision.retry) return event.decision
+        // Hooks only raise the budget; lowering it would silently disable another plugin's retries.
+        if (event.decision.retries !== undefined) retries = Math.max(retries, event.decision.retries)
         const normalized =
           Number.isFinite(event.decision.delay) && event.decision.delay >= 0
             ? Math.ceil(event.decision.delay)
