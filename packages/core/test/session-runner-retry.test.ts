@@ -7,6 +7,7 @@ import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
+import type { PluginHooks } from "@opencode/core/plugin/hooks"
 import { Clock, Duration, Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "./lib/effect"
@@ -41,23 +42,34 @@ const certificate = new AIError({
   }),
 })
 
-const input = (cause: AIError) => ({
+type Hook = (event: PluginHooks.Domains["session"]["retry"]) => Effect.Effect<void>
+
+const input = (cause: AIError, hook: Hook = () => Effect.void) => ({
   cause,
   error: toSessionError(cause),
   agent: Agent.ID.make("build"),
   model: Model.Ref.make({ id: Model.ID.make("model"), providerID: Provider.ID.make("provider") }),
-  hook: () => Effect.void,
+  hook,
   retry: cause.isRetryable,
 })
 
 // Decisions for `count` consecutive failures of the same cause within one step.
-const decisions = (cause: AIError, count: number) =>
+const decisions = (cause: AIError, count: number, hook?: Hook) =>
   Effect.gen(function* () {
     const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_retry"))
     const results: boolean[] = []
-    for (let i = 0; i < count; i++) results.push((yield* policy(input(cause))).retry)
+    for (let i = 0; i < count; i++) results.push((yield* policy(input(cause, hook))).retry)
     return results
   })
+
+// A hook that raises the budget, as the rate-limit plugin does for throttles.
+const raise = (retries: number) => (event: PluginHooks.Domains["session"]["retry"]) => {
+  if (event.decision.retry) event.decision.retries = retries
+  return Effect.void
+}
+
+// Jitter keeps a gap within twenty percent of its base value.
+const withinJitter = (value: number, base: number) => value >= base * 0.8 && value <= base * 1.2
 
 describe("SessionRunnerRetry.policy", () => {
   it.effect("stops retrying transport timeouts after three attempts", () =>
@@ -69,6 +81,41 @@ describe("SessionRunnerRetry.policy", () => {
   it.effect("keeps the general allowance for other transient failures", () =>
     Effect.gen(function* () {
       expect(yield* decisions(internal, 11)).toEqual([...Array(10).fill(true), false])
+    }),
+  )
+
+  it.effect("keeps the 2, 4, and 8 second gaps for the general allowance", () =>
+    Effect.gen(function* () {
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_retry"))
+      const gaps: number[] = []
+      for (let i = 0; i < 3; i++) {
+        const decision = yield* policy(input(internal))
+        if (!decision.retry) break
+        gaps.push(decision.delay)
+      }
+      expect([
+        withinJitter(gaps.at(0) ?? 0, 2_000),
+        withinJitter(gaps.at(1) ?? 0, 4_000),
+        withinJitter(gaps.at(2) ?? 0, 8_000),
+      ]).toEqual([true, true, true])
+    }),
+  )
+
+  it.effect("lets a hook raise the retry budget", () =>
+    Effect.gen(function* () {
+      expect(yield* decisions(internal, 42, raise(40))).toEqual([...Array(40).fill(true), false, false])
+    }),
+  )
+
+  it.effect("caps a raised budget", () =>
+    Effect.gen(function* () {
+      expect(yield* decisions(internal, 102, raise(500))).toEqual([...Array(100).fill(true), false, false])
+    }),
+  )
+
+  it.effect("does not let a hook lower the budget below the default", () =>
+    Effect.gen(function* () {
+      expect(yield* decisions(internal, 11, raise(1))).toEqual([...Array(10).fill(true), false])
     }),
   )
 
