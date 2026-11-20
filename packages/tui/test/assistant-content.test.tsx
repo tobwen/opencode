@@ -73,7 +73,6 @@ test("the rendered transcript turns a tagged bullet list back into one block", a
           syntaxStyle={SyntaxStyle.fromStyles({ default: { fg: "#ffffff" } }, output.renderer.nativeScene)}
           content={content}
           streaming={false}
-          internalBlockMode="top-level"
         />
       ),
       output.renderer,
