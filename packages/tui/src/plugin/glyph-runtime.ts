@@ -13,13 +13,22 @@ import { replaceCollapsedGlyph } from "@opencode/plugin/runtime"
  * An accessor stays a function so Solid still tracks it.
  */
 export function withCollapsedMarker(runtime: typeof solid): typeof solid {
-  const rewrite = (value: unknown) => (typeof value === "string" ? replaceCollapsedGlyph(value) : value)
-  const rewriteAccessor = (value: unknown) =>
-    typeof value === "function" ? () => rewrite((value as () => unknown)()) : rewrite(value)
+  // A future OpenTUI may rename these. Leaving the runtime untouched keeps the
+  // plugin UI working; only the marker stays as the plugin drew it.
+  if (typeof runtime.createTextNode !== "function" || typeof runtime.insert !== "function") return runtime
+  const rewriteValue = (value: unknown): unknown => {
+    if (typeof value === "string") return replaceCollapsedGlyph(value)
+    if (typeof value === "function") return () => rewriteValue((value as () => unknown)())
+    if (!Array.isArray(value)) return value
+    const mapped = value.map(rewriteValue)
+    // Solid compares the inserted value by identity, so an unchanged list must
+    // stay the same array.
+    return mapped.some((item, index) => item !== value[index]) ? mapped : value
+  }
   return {
     ...runtime,
-    createTextNode: (value: string) => runtime.createTextNode(rewrite(value) as string),
+    createTextNode: (value: string) => runtime.createTextNode(rewriteValue(value) as string),
     insert: (parent: unknown, accessor: unknown, ...rest: unknown[]) =>
-      (runtime.insert as (...args: unknown[]) => unknown)(parent, rewriteAccessor(accessor), ...rest),
+      (runtime.insert as (...args: unknown[]) => unknown)(parent, rewriteValue(accessor), ...rest),
   } as typeof solid
 }
