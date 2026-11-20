@@ -2720,6 +2720,16 @@
                   },
                   "command": {
                     "type": "string"
+                  },
+                  "hidden": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["command"],
@@ -11361,6 +11371,7 @@
                     "pty.deleted",
                     "persistent-pty.added",
                     "persistent-pty.removed",
+                    "persistent-pty.selected",
                     "persistent-pty.updated",
                     "shell.created",
                     "shell.exited",
@@ -11476,6 +11487,7 @@
                           "pty.deleted",
                           "persistent-pty.added",
                           "persistent-pty.removed",
+                          "persistent-pty.selected",
                           "persistent-pty.updated",
                           "shell.created",
                           "shell.exited",
@@ -22412,6 +22424,18 @@
           "compatibility": {
             "$ref": "#/components/schemas/Provider.Compatibility"
           },
+          "whitelist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blacklist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "settings": {
             "$ref": "#/components/schemas/Config.Provider.Settings"
           },
@@ -32165,6 +32189,9 @@
             "$ref": "#/components/schemas/persistent-pty.removed"
           },
           {
+            "$ref": "#/components/schemas/persistent-pty.selected"
+          },
+          {
             "$ref": "#/components/schemas/persistent-pty.updated"
           },
           {
@@ -33811,6 +33838,42 @@
           "type": {
             "type": "string",
             "enum": ["persistent-pty.removed"]
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location.Ref"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "$ref": "#/components/schemas/Session.ID"
+              },
+              "ptyID": {
+                "$ref": "#/components/schemas/Pty.ID"
+              }
+            },
+            "required": ["sessionID", "ptyID"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "created", "type", "data"],
+        "additionalProperties": false
+      },
+      "persistent-pty.selected": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Event.ID"
+          },
+          "created": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["persistent-pty.selected"]
           },
           "location": {
             "$ref": "#/components/schemas/Location.Ref"
