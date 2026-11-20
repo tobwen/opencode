@@ -32,6 +32,7 @@ test("prompt footer renders while the prompt is not interactive", async () => {
         message: { list: () => [] },
       },
       shell: { list: () => [] },
+      job: { list: () => [] },
       location: { model: { list: () => [] } },
     },
   } as unknown as Context
