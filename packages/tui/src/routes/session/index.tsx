@@ -2402,9 +2402,8 @@ function SessionNoticeMessageV2(props: { message: SessionMessageInfo }) {
             <box paddingTop={1}>
               <markdown
                 syntaxStyle={syntax()}
-                renderNode={plugins.markdown()}
+                renderBlock={plugins.markdown()}
                 streaming={false}
-                internalBlockMode="top-level"
                 content={text().trim()}
                 tableOptions={{ style: "grid", cellPaddingX: 1 }}
                 conceal={ctx.markdownMode() === "rendered"}
