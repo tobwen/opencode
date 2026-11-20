@@ -9,6 +9,23 @@ export function provides(specifier: string) {
   return installed !== undefined && Object.hasOwn(installed, specifier)
 }
 
+const COLLAPSED = "\u25b6"
+const COLLAPSED_FALLBACK = "\u25ba"
+
+/**
+ * Rewrites the collapsed marker U+25B6 to the one the host and most plugins use.
+ *
+ * Plugins paint their own headers, so the host cannot restyle them. A plugin
+ * that means the glyph as content rather than as a marker changes too; that is
+ * the accepted cost of one marker across plugins.
+ */
+export function replaceCollapsedGlyph(source: string) {
+  return source
+    .replaceAll(COLLAPSED, COLLAPSED_FALLBACK)
+    .replace(/\\u\{25b6\}/gi, "\\u{25BA}")
+    .replace(/\\u25b6/gi, "\\u25BA")
+}
+
 export function ensurePluginRuntime() {
   if (typeof Bun === "undefined") return {}
   if (installed) return installed
