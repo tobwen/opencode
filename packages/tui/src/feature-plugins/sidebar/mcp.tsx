@@ -34,7 +34,7 @@ export function SidebarMcp(props: { context: Plugin.Context; sessionID: string }
           }}
         >
           <Show when={list().length > 2}>
-            <text fg={theme.text.base}>{view.open ? "▼" : "▶"}</text>
+            <text fg={theme.text.base}>{view.open ? "▼" : "►"}</text>
           </Show>
           <text fg={theme.text.base}>
             <b>MCP</b>
