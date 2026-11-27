@@ -32,12 +32,11 @@ export type PendingEditPayload = {
 
 export type PendingEditDelivery = "queue" | "steer"
 
-export type PendingEditInbox = {
-  /** The session's pending items, in server order; `payload` is the raw server payload. */
-  list(): Promise<Array<{ id: string; type: string; delivery: string; payload: unknown }>>
-  cancel(inboxID: string): Promise<unknown>
-  setDelivery(inboxID: string, delivery: PendingEditDelivery): Promise<unknown>
-}
+/**
+ * The inbox calls the classic composer needs. The mini surfaces hand in a `PendingEditBackend`, so these three
+ * signatures are taken from it: a new client call is added in one place and both surfaces follow.
+ */
+export type PendingEditInbox = Pick<PendingEditBackend, "list" | "cancel" | "setDelivery">
 
 export type PendingEditComposer = {
   read(): PromptInfo
@@ -47,9 +46,10 @@ export type PendingEditComposer = {
 
 /**
  * What the mini surfaces hand in for a pending-prompt edit: the session backend without any composer or
- * notification wiring. Single definition so a new client call only has to be added once.
+ * notification wiring. `PendingEditInbox` takes its three inbox calls from here.
  */
 export type PendingEditBackend = {
+  /** The session's pending items, in server order; `payload` is the raw server payload. */
   list(): Promise<Array<{ id: string; type: string; delivery: string; payload: unknown }>>
   cancel(inboxID: string): Promise<unknown>
   setDelivery(inboxID: string, delivery: PendingEditDelivery): Promise<unknown>
@@ -107,12 +107,16 @@ export function createPendingEdit(input: PendingEditSession) {
   // A JSON round-trip: the composer content is plain data, and structuredClone rejects the live store proxy.
   const clone = (value: PromptInfo): PromptInfo => JSON.parse(JSON.stringify(value))
 
-  const releaseHold = (state: Editing) =>
-    void input.hold({ held: false, inboxID: state.inboxID, delivery: state.delivery }).catch(() => undefined)
+  /** Releases the hold taken by `start`; a failed release only leaves the boundary waiting until its timeout. */
+  const releaseHold = (item: Pick<Editing, "inboxID" | "delivery">) =>
+    void input.hold({ held: false, inboxID: item.inboxID, delivery: item.delivery }).catch(() => undefined)
 
-  const blockedByRevert = () =>
-    input.revert() &&
-    (input.notify("Commit or discard the staged revert before editing a pending prompt", "error"), true)
+  /** True when a staged revert blocks an edit; says so, because the reason is not visible in the composer. */
+  const blockedByRevert = () => {
+    if (!input.revert()) return false
+    input.notify("Commit or discard the staged revert before editing a pending prompt", "error")
+    return true
+  }
 
   /** Loads the pending prompt into the composer; the current draft is held in the editing state. */
   const start = async (item: { id: string; delivery: PendingEditDelivery; payload: PendingEditPayload }) => {
@@ -127,7 +131,7 @@ export function createPendingEdit(input: PendingEditSession) {
     const target = input.composer()
     if (!target) {
       input.parkStash?.(stash)
-      void input.hold({ held: false, inboxID: item.id, delivery: item.delivery }).catch(() => undefined)
+      releaseHold({ inboxID: item.id, delivery: item.delivery })
       return false
     }
     setEditing({
@@ -333,7 +337,14 @@ export function createPendingEdit(input: PendingEditSession) {
         return "handled"
       }
       // Unchanged steered edit: keep steering the original, like an empty submit steers the first one.
-      await input.inbox.setDelivery(state.inboxID, "steer").catch(() => undefined)
+      try {
+        await input.inbox.setDelivery(state.inboxID, "steer")
+      } catch (error) {
+        // The prompt stays queued. Say so and keep the edit open, so the user can retry or cancel instead of
+        // believing the submit went through.
+        input.notify(`failed to steer the pending prompt: ${errorMessage(error)}`, "error")
+        return "handled"
+      }
       setEditing(undefined)
       releaseHold(state)
       input.composer()?.write(clone(state.stash))

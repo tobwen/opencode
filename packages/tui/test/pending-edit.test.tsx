@@ -7,7 +7,10 @@ type PendingItem = { id: string; delivery: "queue" | "steer"; payload: PendingEd
 const info = (text: string): PromptInfo => ({ text, files: [], agents: [], skills: [], pasted: [] })
 
 /** A fake session backend recording every inbox call and admission, with a scriptable composer. */
-function harness(items: PendingItem[], input?: { revert?: boolean; failAdmit?: Error; dropOnAdmit?: boolean }) {
+function harness(
+  items: PendingItem[],
+  input?: { revert?: boolean; failAdmit?: Error; failDelivery?: Error; dropOnAdmit?: boolean },
+) {
   const cancels: string[] = []
   const deliveries: Array<{ id: string; delivery: string }> = []
   const admitted: Array<Record<string, unknown>> = []
@@ -23,6 +26,7 @@ function harness(items: PendingItem[], input?: { revert?: boolean; failAdmit?: E
         cancels.push(inboxID)
       },
       setDelivery: async (inboxID, delivery) => {
+        if (input?.failDelivery) throw input.failDelivery
         deliveries.push({ id: inboxID, delivery })
       },
     },
@@ -126,6 +130,20 @@ test("an unchanged steered edit steers the original on plain Enter", async () =>
   expect(app.cancels).toEqual([])
   expect(app.composer()).toBe("")
   expect(app.holds).toEqual([true, false])
+}, 20000)
+
+test("a failed steer on an unchanged edit keeps the edit open and says why", async () => {
+  const app = harness([steered, queued], { failDelivery: new Error("inbox busy") })
+  await app.pendingEdit.start({ ...steered })
+  const outcome = await app.pendingEdit.submit({ mode: "normal", text: "Steered ask", expand: () => "Steered ask" })
+
+  // The prompt is still pending: the edit must not look consumed.
+  expect(outcome).toBe("handled")
+  expect(app.pendingEdit.editing()).toBeDefined()
+  expect(app.composer()).toBe("Steered ask")
+  expect(app.notices).toEqual(["failed to steer the pending prompt: inbox busy"])
+  // The hold stays until the edit ends, so nothing delivers it behind the failure.
+  expect(app.holds).toEqual([true])
 }, 20000)
 
 test("an edit whose prompt left the queue keeps the typed text and parks the pre-edit draft", async () => {
