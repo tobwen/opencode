@@ -33,7 +33,14 @@ async function renderPlain(build: (runtime: typeof solid) => Element) {
 
 // Control: without the wrapper the renderer shows what the plugin drew, so the
 // two tests below really measure the wrapper and not the fixture.
-test("renders an unwrapped plugin marker unchanged", async () => {
+//
+// The check only works before any test file imports the app: `ensureRuntimePluginSupport`
+// installs a process-wide Bun loader that serves the wrapped `@opentui/solid` to every later
+// import, so after that an unwrapped render is impossible in the same run.
+const runtimeSupportInstalled = () =>
+  (globalThis as Record<symbol, unknown>)[Symbol.for("opentui.solid.runtime-plugin-support")] !== undefined
+
+test.skipIf(runtimeSupportInstalled())("renders an unwrapped plugin marker unchanged", async () => {
   const app = await renderPlain((runtime) => {
     const text = element(runtime, "text")
     insert(runtime, text, () => "▶ Magic Context")
