@@ -50,6 +50,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node"
 import { CodeModeRepl } from "./codemode/repl.js"
 import { SessionEvent } from "./session/event.js"
 import { SessionInbox } from "./session/inbox.js"
+import { SessionPause } from "./session/pause.js"
 import { InstructionState } from "./session/instruction-state.js"
 import { SessionGenerate } from "./session/generate.js"
 import { SessionCommand } from "./session/command.js"
@@ -444,6 +445,9 @@ const layer = Layer.effect(
         // path, and a report admitted just before the parent's deletion wakes an execution whose
         // lifecycle write then fails on the deleted row.
         yield* environments.clear(sessionID)
+        // Pauses and edit holds are keyed by session ID in memory; drop them with the session.
+        SessionPause.release(sessionID)
+        SessionInbox.releaseAll(sessionID)
         yield* bus.publish(SessionEvent.Deleted, { sessionID })
         yield* bus.remove(sessionID)
         yield* Effect.forEach(children, (child) => result.remove(child.id), { concurrency: 1, discard: true })

@@ -115,6 +115,11 @@ export const release = (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID)
   if (items.size === 0) holds.delete(sessionID)
 }
 
+/** Drops every hold of a session. Called when the session is removed, so its entries cannot outlive it. */
+export const releaseAll = (sessionID: SessionSchema.ID) => {
+  holds.delete(sessionID)
+}
+
 /**
  * Waits while a client edits a pending prompt of this scope, so the edit lands before its delivery. The scope
  * is the one the boundary would promote: steer edits hold the step boundary, queue edits the idle boundary.
@@ -136,7 +141,14 @@ export const awaitHold = Effect.fn("SessionInbox.awaitHold")(function* (
     yield* Effect.sleep("100 millis")
     waited += 100
   }
-  if (waiting() && waited >= 5 * 60_000) holds.delete(sessionID)
+  if (waiting() && waited >= 5 * 60_000) {
+    // Say so: delivery resumes, but an edit that never landed needs a trace of why it was dropped.
+    yield* Effect.logWarning("released pending-prompt holds after the five-minute edit timeout", {
+      sessionID,
+      inboxIDs: [...(holds.get(sessionID)?.keys() ?? [])],
+    })
+    holds.delete(sessionID)
+  }
 })
 
 export class LifecycleConflict extends Schema.TaggedError<LifecycleConflict>()("SessionInbox.LifecycleConflict", {
