@@ -123,8 +123,14 @@ export function createPendingEdit(input: PendingEditSession) {
     if (editing() || blockedByRevert()) return false
     const box = input.composer()
     if (!box) return false
-    // Delivery of the edited pending prompt waits at its boundary until the edit is done.
-    await input.hold({ held: true, inboxID: item.id, delivery: item.delivery }).catch(() => undefined)
+    // Delivery of the edited pending prompt waits at its boundary until the edit is done. Without the hold the
+    // prompt could be delivered while the composer still holds it, so a rejected hold cancels the attempt.
+    try {
+      await input.hold({ held: true, inboxID: item.id, delivery: item.delivery })
+    } catch (error) {
+      input.notify(`failed to hold the pending prompt: ${errorMessage(error)}`, "error")
+      return false
+    }
     const stash = clone(box.read())
     const loaded = await input.restorePrompt(item.payload)
     // The host's composer may be gone while the images were read back.

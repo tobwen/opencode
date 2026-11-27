@@ -9,7 +9,7 @@ const info = (text: string): PromptInfo => ({ text, files: [], agents: [], skill
 /** A fake session backend recording every inbox call and admission, with a scriptable composer. */
 function harness(
   items: PendingItem[],
-  input?: { revert?: boolean; failAdmit?: Error; failDelivery?: Error; dropOnAdmit?: boolean },
+  input?: { revert?: boolean; failAdmit?: Error; failDelivery?: Error; failHold?: Error; dropOnAdmit?: boolean },
 ) {
   const cancels: string[] = []
   const deliveries: Array<{ id: string; delivery: string }> = []
@@ -31,6 +31,7 @@ function harness(
       },
     },
     hold: async ({ held }) => {
+      if (input?.failHold) throw input.failHold
       holds.push(held)
     },
     admit: async (payload) => {
@@ -144,6 +145,16 @@ test("a failed steer on an unchanged edit keeps the edit open and says why", asy
   expect(app.notices).toEqual(["failed to steer the pending prompt: inbox busy"])
   // The hold stays until the edit ends, so nothing delivers it behind the failure.
   expect(app.holds).toEqual([true])
+}, 20000)
+
+test("a rejected hold cancels the edit instead of racing the delivery", async () => {
+  const app = harness([steered], { failHold: new Error("no such item") })
+  const started = await app.pendingEdit.start({ ...steered })
+
+  expect(started).toBe(false)
+  expect(app.pendingEdit.editing()).toBeUndefined()
+  expect(app.composer()).toBe("")
+  expect(app.notices).toEqual(["failed to hold the pending prompt: no such item"])
 }, 20000)
 
 test("an edit whose prompt left the queue keeps the typed text and parks the pre-edit draft", async () => {
