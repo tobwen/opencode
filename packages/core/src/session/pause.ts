@@ -61,6 +61,15 @@ export const pauseUntil = Effect.fn("SessionPause.pauseUntil")(function* (
 })
 
 /**
+ * Drops both the armed request and the running deadline. Called when a session is removed: the maps are keyed by
+ * session ID, so without this a deleted session leaves two entries behind for the process lifetime.
+ */
+export const release = (sessionID: SessionSchema.ID) => {
+  armed.delete(sessionID)
+  deadlines.delete(sessionID)
+}
+
+/**
  * Waits until the running deadline passes or `/wait 0` clears it. Costs one map lookup when nothing is paused.
  * The deadline is re-read on every poll, so a replacing `/wait` takes effect without restarting this wait.
  */
