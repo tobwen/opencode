@@ -731,7 +731,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
     .add(
       HttpApiEndpoint.post("session.pause", "/api/session/:sessionID/pause", {
         params: { sessionID: Session.ID },
-        payload: Schema.Struct({ seconds: NonNegativeInt }),
+        payload: Schema.Struct({ seconds: SessionInbox.PauseSeconds }),
         success: HttpApiSchema.NoContent,
         error: SessionNotFoundError,
       }).annotateMerge(

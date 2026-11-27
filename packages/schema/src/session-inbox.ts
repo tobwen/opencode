@@ -28,6 +28,18 @@ export const MediaUserPayload = Schema.Struct({
   files: Schema.Array(Attachment).pipe(optional),
 }).annotate({ identifier: "Session.Inbox.MediaUserPayload" })
 
+/**
+ * Longest single pause a client may request. A larger value is a typo, not an intent, and a session that looks hung
+ * for days is worse than a rejected request.
+ */
+export const MAX_WAIT_SECONDS = 3600
+
+/** A pause request: whole seconds, where 0 releases an active pause. */
+export const PauseSeconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_WAIT_SECONDS }))
+
+/** A queued wait: whole seconds above zero; 0 is a release, not an item. */
+export const WaitSeconds = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_WAIT_SECONDS }))
+
 export interface SyntheticPayload extends Schema.Schema.Type<typeof SyntheticPayload> {}
 export const SyntheticPayload = Schema.Struct({
   text: Schema.String,
@@ -44,7 +56,7 @@ export const CompactionPayload = Schema.Struct({}).annotate({ identifier: "Sessi
  */
 export interface WaitPayload extends Schema.Schema.Type<typeof WaitPayload> {}
 export const WaitPayload = Schema.Struct({
-  seconds: Schema.Int.check(Schema.isGreaterThan(0)),
+  seconds: WaitSeconds,
 }).annotate({ identifier: "Session.Inbox.WaitPayload" })
 
 export interface MovePayload extends Schema.Schema.Type<typeof MovePayload> {}
