@@ -41,6 +41,8 @@ import {
   type PermissionRequest,
 } from "@opencode/client"
 import { useLocal } from "../../context/local"
+import { MAX_WAIT_SECONDS } from "@opencode/schema/session-inbox"
+import { DEFAULT_WAIT_SECONDS, parseWaitSeconds } from "../../util/wait-seconds"
 import { Locale } from "../../util/locale"
 import { FilePath } from "../../ui/file-path"
 import {
@@ -1296,7 +1298,6 @@ export function Session(props: {
 
   // `/wait` shows its countdown in the composer; the server arms the request and only starts it at the next
   // boundary, so the event - not the keystroke - decides when the countdown begins.
-  const DEFAULT_WAIT_SECONDS = 30
   const [waitDeadline, setWaitDeadline] = createSignal<number>()
   const [waitTick, setWaitTick] = createSignal(0)
   const waitLeft = () => {
@@ -1342,12 +1343,13 @@ export function Session(props: {
       group: "Session",
       slash: { name: "wait", arguments: true as const },
       run: (input?: string) => {
-        const raw = input?.trim() ?? ""
-        // A bare `/wait` waits the default. Only a whole number is accepted; anything else is
-        // rejected instead of silently falling back, so a typo cannot start an unexpected pause.
-        const seconds = raw === "" ? DEFAULT_WAIT_SECONDS : Number(raw)
-        if (!Number.isInteger(seconds) || seconds < 0) {
-          toast.show({ message: "Usage: /wait [seconds] - default 30, 0 releases an active pause", variant: "warning" })
+        // A rejected argument must never start a pause: a typo becomes a usage error instead of years of silence.
+        const seconds = parseWaitSeconds(input ?? "")
+        if (seconds === undefined) {
+          toast.show({
+            message: `Usage: /wait [seconds] - default ${DEFAULT_WAIT_SECONDS}, 0 releases an active pause, at most ${MAX_WAIT_SECONDS}`,
+            variant: "warning",
+          })
           return
         }
         // The countdown starts when the server reaches the boundary and announces it; a toast would cover it.
