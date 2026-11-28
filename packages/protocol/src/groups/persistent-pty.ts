@@ -55,6 +55,7 @@ export const PersistentPtyGroup = HttpApiGroup.make("server.experimental")
       error: [ServiceUnavailableError],
     }).annotateMerge(
       OpenApi.annotations({
+        identifier: "experimental.persistentPty.write",
         summary: "Write to the session's most recently controlled terminal",
         description:
           "Send raw input to the session's current terminal without changing selection or taking control. Returns the written terminal ID, or null when no current terminal exists. Pass visible false to write without revealing the terminal to clients. Experimental: may change without compatibility guarantees.",
