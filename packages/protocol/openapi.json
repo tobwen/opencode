@@ -12858,7 +12858,7 @@
     "/api/experimental/session/{sessionID}/terminal/input": {
       "post": {
         "tags": ["persistentPty"],
-        "operationId": "server.experimental.persistentPty.write",
+        "operationId": "experimental.persistentPty.write",
         "parameters": [
           {
             "name": "sessionID",
