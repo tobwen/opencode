@@ -40,6 +40,9 @@ export function TerminalPane(props: {
   const renderer = useRenderer()
   const terminals = useSessionTerminals()
   const [failure, setFailure] = createSignal<string>()
+  // Scrollback position of the terminal screen; drives the bar on the right edge.
+  const [scroll, setScroll] = createSignal({ offset: 0, total: 0, visible: 0 })
+  const [paneHeight, setPaneHeight] = createSignal(0)
   const attachmentID = crypto.randomUUID()
   const stream: StreamItem[] = []
   const pendingInput: Uint8Array[] = []
@@ -67,6 +70,14 @@ export function TerminalPane(props: {
 
   const applyTerminalTheme = () => {
     if (terminalTheme) terminal?.write(terminalTheme)
+  }
+
+  const refreshScroll = () => {
+    const next = terminal?.getScroll()
+    if (!next) return
+    const current = scroll()
+    if (current.offset === next.offset && current.total === next.total && current.visible === next.visible) return
+    setScroll(next)
   }
 
   const send = (data: Uint8Array<ArrayBuffer>) => {
@@ -247,6 +258,7 @@ export function TerminalPane(props: {
       if (disposed) return
       const focused = terminal?.focused
       terminal = undefined
+      setScroll({ offset: 0, total: 0, visible: 0 })
       setFailure("Terminal connection failed")
       if (focused) props.onDisconnect?.()
     })
@@ -254,6 +266,7 @@ export function TerminalPane(props: {
       if (disposed) return
       const focused = terminal?.focused
       terminal = undefined
+      setScroll({ offset: 0, total: 0, visible: 0 })
       // The removal event arrives separately; keep the terminal visible until then.
       if (!exited) setFailure("Terminal disconnected")
       if (focused) props.onDisconnect?.()
@@ -270,6 +283,8 @@ export function TerminalPane(props: {
       backgroundColor={themes.currentTokens().background.raised.base}
       onSizeChange={function () {
         size = { cols: Math.max(1, this.width - 2), rows: this.height }
+        setPaneHeight(this.height)
+        refreshScroll()
         if (controller && restored) interact()
       }}
       // TODO: Revisit when embedded terminal mouse handlers can compose without replacing its internal focus handler.
@@ -286,6 +301,7 @@ export function TerminalPane(props: {
                 interact()
               })
               terminalSize = { cols: 80, rows: 24 }
+              value.onScreenChange = refreshScroll
               if (canonicalSize) {
                 value.width = canonicalSize.cols
                 value.height = canonicalSize.rows
@@ -311,12 +327,48 @@ export function TerminalPane(props: {
           />
         </>
       </Show>
+      <Show when={scrollThumb(scroll(), paneHeight())}>
+        {(thumb) => (
+          <box
+            position="absolute"
+            right={0}
+            top={0}
+            width={1}
+            height={paneHeight()}
+            backgroundColor={themes.currentTokens().background.raised.base}
+          >
+            <box
+              position="absolute"
+              right={0}
+              top={thumb().top}
+              width={1}
+              height={thumb().height}
+              backgroundColor={theme.scrollbar.base}
+            />
+          </box>
+        )}
+      </Show>
     </box>
   )
 }
 
 function sameSize(first: TerminalSize | undefined, second: TerminalSize | undefined) {
   return !!first && !!second && first.cols === second.cols && first.rows === second.rows
+}
+
+/**
+ * Where the scrollback thumb sits in a track of `track` rows. Nothing to show while the screen fits.
+ * `offset` counts the rows scrolled away from the live screen, so 0 puts the thumb at the bottom.
+ */
+export function scrollThumb(
+  scroll: { readonly offset: number; readonly total: number; readonly visible: number },
+  track: number,
+): { top: number; height: number } | undefined {
+  if (track <= 0 || scroll.visible <= 0 || scroll.total <= scroll.visible) return undefined
+  const height = Math.min(track, Math.max(1, Math.round((scroll.visible / scroll.total) * track)))
+  const scrolled = scroll.total - scroll.visible
+  const fromBottom = Math.min(1, Math.max(0, scroll.offset / scrolled))
+  return { top: Math.round((track - height) * (1 - fromBottom)), height }
 }
 
 export function terminalPalette(theme: ResolvedThemeTokens, mode: "light" | "dark", background: RGBA) {
