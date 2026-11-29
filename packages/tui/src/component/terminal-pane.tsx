@@ -1,4 +1,4 @@
-import { EmbeddedTerminalRenderable, type RGBA } from "@opentui/core"
+import { BoxRenderable, EmbeddedTerminalRenderable, type RGBA } from "@opentui/core"
 import { decodePersistentPtyMessage, persistentPtyFrame } from "@opencode/client/solid"
 import { rgbToOklch, type ResolvedThemeTokens } from "@opencode/theme/tui"
 import { extend, useRenderer } from "@opentui/solid"
@@ -43,6 +43,10 @@ export function TerminalPane(props: {
   // Scrollback position of the terminal screen; drives the bar on the right edge.
   const [scroll, setScroll] = createSignal({ offset: 0, total: 0, visible: 0 })
   const [paneHeight, setPaneHeight] = createSignal(0)
+  const [dragging, setDragging] = createSignal(false)
+  // Rows between the pointer and the thumb's top edge while dragging.
+  let grab = 0
+  let track: BoxRenderable | undefined
   const attachmentID = crypto.randomUUID()
   const stream: StreamItem[] = []
   const pendingInput: Uint8Array[] = []
@@ -78,6 +82,16 @@ export function TerminalPane(props: {
     const current = scroll()
     if (current.offset === next.offset && current.total === next.total && current.visible === next.visible) return
     setScroll(next)
+  }
+
+  const scrollToThumbTop = (top: number) => {
+    if (!terminal) return
+    const current = scroll()
+    const target = scrollOffsetForThumbTop(current, paneHeight(), top)
+    const delta = current.offset - target
+    if (delta === 0) return
+    scrollTerminal(terminal, delta)
+    refreshScroll()
   }
 
   const send = (data: Uint8Array<ArrayBuffer>) => {
@@ -327,26 +341,43 @@ export function TerminalPane(props: {
           />
         </>
       </Show>
-      <Show when={scrollThumb(scroll(), paneHeight())}>
-        {(thumb) => (
-          <box
-            position="absolute"
-            right={0}
-            top={0}
-            width={1}
-            height={paneHeight()}
-            backgroundColor={themes.currentTokens().background.raised.base}
-          >
-            <box
-              position="absolute"
-              right={0}
-              top={thumb().top}
-              width={1}
-              height={thumb().height}
-              backgroundColor={theme.scrollbar.base}
-            />
-          </box>
-        )}
+      <Show when={paneHeight() > 0}>
+        <box
+          ref={(element) => (track = element)}
+          position="absolute"
+          right={0}
+          top={0}
+          width={1}
+          height={paneHeight()}
+          backgroundColor={theme.decrease(theme.background.raised.base)}
+          onMouseDown={(event) => {
+            const thumb = scrollThumb(scroll(), paneHeight())
+            if (!thumb) return
+            const local = event.y - (track?.screenY ?? 0)
+            const onThumb = local >= thumb.top && local < thumb.top + thumb.height
+            grab = onThumb ? local - thumb.top : Math.floor(thumb.height / 2)
+            setDragging(true)
+            scrollToThumbTop(local - grab)
+          }}
+          onMouseDrag={(event) => {
+            if (!dragging()) return
+            scrollToThumbTop(event.y - (track?.screenY ?? 0) - grab)
+          }}
+          onMouseDragEnd={() => setDragging(false)}
+        >
+          <Show when={scrollThumb(scroll(), paneHeight())}>
+            {(thumb) => (
+              <box
+                position="absolute"
+                right={0}
+                top={thumb().top}
+                width={1}
+                height={thumb().height}
+                backgroundColor={theme.border.base}
+              />
+            )}
+          </Show>
+        </box>
       </Show>
     </box>
   )
@@ -369,6 +400,39 @@ export function scrollThumb(
   const scrolled = scroll.total - scroll.visible
   const fromBottom = Math.min(1, Math.max(0, scroll.offset / scrolled))
   return { top: Math.round((track - height) * (1 - fromBottom)), height }
+}
+
+/**
+ * The scrollback offset that puts the thumb's top edge at `top`, the inverse of `scrollThumb`.
+ * A track with no room to travel keeps the offset it has.
+ */
+export function scrollOffsetForThumbTop(
+  scroll: { readonly offset: number; readonly total: number; readonly visible: number },
+  track: number,
+  top: number,
+): number {
+  const thumb = scrollThumb(scroll, track)
+  const scrolled = scroll.total - scroll.visible
+  if (!thumb || scrolled <= 0) return scroll.offset
+  const travel = track - thumb.height
+  if (travel <= 0) return 0
+  const clamped = Math.min(travel, Math.max(0, Math.round(top)))
+  return Math.round((1 - clamped / travel) * scrolled)
+}
+
+/**
+ * Moves the terminal scrollback. OpenTUI 0.9.9 only exposes `getScroll()` and no setter, so this
+ * uses the native call behind its wheel handling. Both fields are plain properties; if a future
+ * version renames them, dragging turns into a no-op instead of throwing.
+ */
+function scrollTerminal(terminal: EmbeddedTerminalRenderable, delta: number) {
+  const native = terminal as unknown as {
+    lib?: { contextEmbeddedTerminalScroll?: (context: unknown, handle: unknown, delta: number) => void }
+    handle?: { context: unknown } | null
+  }
+  if (!native.handle || !native.lib?.contextEmbeddedTerminalScroll) return
+  native.lib.contextEmbeddedTerminalScroll(native.handle.context, native.handle, delta)
+  terminal.requestRender()
 }
 
 export function terminalPalette(theme: ResolvedThemeTokens, mode: "light" | "dark", background: RGBA) {
