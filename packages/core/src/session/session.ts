@@ -246,6 +246,13 @@ export const make = Effect.fn("Session.make")(function* () {
         }),
       ),
   )
+  /**
+   * Runs a shell command and records its outcome in the transcript.
+   *
+   * `hidden` marks a notice the user must see but the model must not: the TUI's section-sign shell mode sends it, and
+   * the runner drops it from the request and from compaction text. Its text is fenced so the transcript keeps the
+   * command apart from the output.
+   */
   const shell = Effect.fn("Session.shell")(function* (
     sessionID: SessionSchema.ID,
     input: { id?: SessionMessage.ID; command: string; hidden?: boolean },

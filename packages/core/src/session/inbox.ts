@@ -137,6 +137,8 @@ export const awaitHold = Effect.fn("SessionInbox.awaitHold")(function* (
     return scope === "input" ? items.length > 0 : items.includes(scope)
   }
   let waited = 0
+  // Poll instead of waiting on a signal: a released hold must be seen without restarting the wait, and the poll
+  // costs one map read while nothing is held.
   while (waiting() && (yield* has(db, sessionID, scope)) && waited < 5 * 60_000) {
     yield* Effect.sleep("100 millis")
     waited += 100

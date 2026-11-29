@@ -55,6 +55,8 @@ export const messageToText = (message: SessionMessage.Info | SessionStored.User)
         .join("\n")
 
     case "synthetic":
+      // A hidden synthetic (the TUI's section-sign shell mode) is transcript-only: it must not reach the model
+      // through a summary.
       if (message.metadata?.hidden === true) return ""
       return `[Synthetic context]: ${message.text}`
 
