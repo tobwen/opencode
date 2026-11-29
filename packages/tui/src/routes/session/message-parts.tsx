@@ -115,6 +115,10 @@ export function ReasoningPart(props: {
   )
 }
 
+/**
+ * Reasoning in the reasoning colors. Rendered mode draws it with OpenTUI's native Markdown, as answers are drawn, so
+ * none of it goes to the highlighter; source mode keeps the highlighted Markdown source.
+ */
 export function ReasoningBody(props: { content: string; streaming: boolean; sourceStreaming: boolean }) {
   const ctx = use()
   const theme = useTheme()

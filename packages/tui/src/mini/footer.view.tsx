@@ -75,6 +75,8 @@ import type { RunTheme } from "./theme"
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
+// Three shapes meet here: the footer's queued prompt, the composer's `PromptInfo` and the wire `RunPrompt`. The
+// conversions keep a file by the URI it came from, so an edit re-reads it instead of inlining its bytes.
 /** The pending prompt as the edit module sees it: text plus its attachments and mentions as plain data. */
 function queuedPayload(item: FooterQueuedPrompt): PendingEditPayload {
   return {
@@ -87,6 +89,8 @@ function queuedPayload(item: FooterQueuedPrompt): PendingEditPayload {
   }
 }
 
+// A restored file is a URI reference, not bytes: the composer shows the name and fetches the content on submit,
+// which is why `data` stays empty and the source carries the URL. The cast drops fields the composer never reads.
 function queuedPromptInfo(prompt: RunPrompt): PromptInfo {
   return {
     text: prompt.text,
@@ -106,6 +110,7 @@ function queuedPromptInfo(prompt: RunPrompt): PromptInfo {
   } as unknown as PromptInfo
 }
 
+/** The inverse of `queuedPromptInfo`: a composer prompt back on the wire, files as URI parts again. */
 function queuedPromptRun(value: PromptInfo): RunPrompt {
   return {
     text: value.text,
