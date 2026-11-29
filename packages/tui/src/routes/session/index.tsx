@@ -467,6 +467,7 @@ export function Session(props: {
     },
     parkStash: (value) => saveDraft(sessionID, { prompt: value, cursor: Infinity }),
     pending: () => pendingUsers().map((item) => ({ id: item.id, delivery: item.delivery, payload: item.payload })),
+    // The inbox payload carries the same fields as a projected prompt, only typed loosely at this boundary.
     restorePrompt: (payload) => restorePrompt(payload as unknown as ProjectedPrompt),
     localServer: () => terminalEnvironment.localServer === true,
   })

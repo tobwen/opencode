@@ -427,6 +427,7 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
         return !!info?.revert
       },
       restore: async (payload) => {
+        // The queued payload carries the same fields as a projected prompt, only typed loosely at this boundary.
         const prompt = await restoredPromptInput(payload as unknown as ProjectedPrompt, (uri) =>
           media.read(uri).catch(() => undefined),
         )

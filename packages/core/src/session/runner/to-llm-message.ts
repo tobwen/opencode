@@ -359,6 +359,8 @@ function toLLMMessage(
         }),
       ]
     case "synthetic":
+      // A hidden synthetic (the TUI's section-sign shell mode) is transcript-only: the user sees it, the model never
+      // does.
       if (message.metadata?.hidden === true) return []
       return [Message.make({ id: message.id, role: "user", content: message.text })]
     case "skill":
