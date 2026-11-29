@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { scrollThumb } from "../src/component/terminal-pane"
+import { scrollOffsetForThumbTop, scrollThumb } from "../src/component/terminal-pane"
 
 test("no thumb while the screen fits", () => {
   expect(scrollThumb({ offset: 0, total: 24, visible: 24 }, 24)).toBeUndefined()
@@ -37,4 +37,25 @@ test("an offset beyond the scrollback stays inside the track", () => {
 test("a thumb never disappears on a tall scrollback", () => {
   const thumb = scrollThumb({ offset: 0, total: 100000, visible: 24 }, 24)
   expect(thumb).toEqual({ top: 23, height: 1 })
+})
+
+test("a thumb top maps back to the offset that puts it there", () => {
+  const scroll = { offset: 0, total: 124, visible: 24 }
+  const track = 24
+  expect(scrollOffsetForThumbTop(scroll, track, 19)).toBe(0)
+  expect(scrollOffsetForThumbTop(scroll, track, 0)).toBe(100)
+  // Rows round, so the middle lands within a row of the requested top.
+  const middle = scrollOffsetForThumbTop(scroll, track, 10)
+  expect(Math.abs(scrollThumb({ ...scroll, offset: middle }, track)!.top - 10)).toBeLessThanOrEqual(1)
+})
+
+test("a dragged thumb stays inside the scrollback", () => {
+  const scroll = { offset: 40, total: 124, visible: 24 }
+  expect(scrollOffsetForThumbTop(scroll, 24, -50)).toBe(100)
+  expect(scrollOffsetForThumbTop(scroll, 24, 500)).toBe(0)
+})
+
+test("a track with no travel keeps the offset", () => {
+  expect(scrollOffsetForThumbTop({ offset: 3, total: 24, visible: 24 }, 24, 10)).toBe(3)
+  expect(scrollOffsetForThumbTop({ offset: 0, total: 0, visible: 0 }, 24, 10)).toBe(0)
 })
