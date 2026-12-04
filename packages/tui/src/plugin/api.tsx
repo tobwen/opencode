@@ -25,7 +25,7 @@ import type {
   Toast,
 } from "@opencode/plugin/tui/context"
 import type { Placement, PlacementKind } from "./structure"
-import { infoStringToFiletype, type MarkdownCodeBlockRenderer } from "@opentui/core"
+import { infoStringToFiletype, type MarkdownCodeBlockRenderer, type WidthMethod } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
@@ -44,6 +44,13 @@ import { useAttention } from "../context/attention"
 import { useStorage } from "../context/storage"
 import { useSessionTabs } from "../context/session-tabs"
 import { useOptionalPanel } from "../context/panel"
+import {
+  appendToSessionPrompt,
+  saveDraft,
+  sessionComposer,
+  stashedPromptText,
+} from "../component/prompt/draft-stash"
+import { emptyPrompt } from "../prompt/history"
 import { useLocal } from "../context/local"
 import { errorMessage } from "../util/error"
 import { abbreviateHome } from "../util/path-format"
@@ -83,9 +90,10 @@ export type Registry = {
 // The host services a plugin context adapts. Collected once by the provider
 // (hooks must run during component setup) and shared by every activation.
 export function usePluginHost() {
+  const renderer = useRenderer()
   return {
     owner: getOwner(),
-    renderer: useRenderer(),
+    renderer,
     client: useClient(),
     data: useData(),
     route: useRoute(),
@@ -103,6 +111,32 @@ export function usePluginHost() {
     sessionTabs: useSessionTabs(),
     panel: useOptionalPanel(),
     local: useLocal(),
+    composer: createComposerApi(renderer.widthMethod),
+  }
+}
+
+/**
+ * The host side of `ui.composer`: plain text into a session's composer, or into its stashed draft when no tab
+ * shows that session. Text goes through the same append the undo and revert paths use, so chips and mentions
+ * of the existing draft survive.
+ */
+export function createComposerApi(widthMethod: WidthMethod) {
+  return {
+    append(sessionID: string, text: string) {
+      return Boolean(appendToSessionPrompt(sessionID, { ...emptyPrompt(), text }, widthMethod))
+    },
+    set(sessionID: string, text: string) {
+      const composer = sessionComposer(sessionID)
+      if (composer) {
+        composer.set({ ...emptyPrompt(), text })
+        return true
+      }
+      saveDraft(sessionID, { prompt: { ...emptyPrompt(), text }, cursor: Infinity })
+      return false
+    },
+    current(sessionID: string) {
+      return sessionComposer(sessionID)?.current.text ?? stashedPromptText(sessionID)
+    },
   }
 }
 
@@ -118,6 +152,11 @@ export function createPluginContext(input: {
 }): Context {
   const host = input.host
   input.owned.push(async () => host.panel?.release(input.id))
+  // A plugin call without an explicit session targets the tab the user is looking at.
+  const activeSession = () => {
+    const route = host.route.data
+    return route.type === "session" ? route.sessionID : undefined
+  }
   let context: Context
   let claims = 0
   // Every dialog and registered render is wrapped so plugin components can
@@ -307,6 +346,23 @@ export function createPluginContext(input: {
           if (!target || !host.sessionTabs.tabs().some((tab) => tab.sessionID === target)) return false
           host.sessionTabs.close(target)
           return true
+        },
+      },
+      composer: {
+        append(text, options) {
+          const sessionID = options?.sessionID ?? activeSession()
+          if (!sessionID) return false
+          return host.composer.append(sessionID, text)
+        },
+        set(text, options) {
+          const sessionID = options?.sessionID ?? activeSession()
+          if (!sessionID) return false
+          return host.composer.set(sessionID, text)
+        },
+        current(options) {
+          const sessionID = options?.sessionID ?? activeSession()
+          if (!sessionID) return undefined
+          return host.composer.current(sessionID)
         },
       },
       model: {
