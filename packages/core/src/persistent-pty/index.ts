@@ -321,7 +321,8 @@ const makeLayer = (options: Options = {}) =>
         return terminal
       })
 
-      const read = Effect.fn("PersistentPty.read")(function* (sessionID: Session.ID, lines?: number) {
+      // Untraced like the hot-path helpers upstream keeps span-free (#67646): every terminal read runs this.
+      const read = Effect.fnUntraced(function* (sessionID: Session.ID, lines?: number) {
         if (lines !== undefined && !Schema.is(ReadLines)(lines))
           return yield* new UnavailableError({ message: "lines must be an integer between 1 and 65535" })
         const terminal = yield* currentTerminal(sessionID)
