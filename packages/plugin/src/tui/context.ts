@@ -546,12 +546,25 @@ export interface UI {
       set(variant: string | undefined): boolean
     }
   }
+  readonly composer: Composer
   /** Claims a place in the slot tree; see SlotClaim. */
   readonly slot: (claim: SlotClaim) => () => void
 }
 
 /** Inline math's TeX, without delimiters, as one row of text; undefined shows the TeX as typed. */
 export type InlineMathRenderer = (tex: string) => string | undefined
+
+export interface Composer {
+  /**
+   * Appends plain text to a session's composer, or to its stashed draft when no tab shows that session.
+   * Returns true when a mounted composer received it and false when it went to the draft stash instead.
+   */
+  append(text: string, options?: { readonly sessionID?: string }): boolean
+  /** Replaces a session's composer text; false when it went to the stashed draft instead. */
+  set(text: string, options?: { readonly sessionID?: string }): boolean
+  /** The composer text of a session, or its stashed draft text when no tab shows it. */
+  current(options?: { readonly sessionID?: string }): string | undefined
+}
 
 export interface Context {
   readonly options: Readonly<Record<string, any>>
