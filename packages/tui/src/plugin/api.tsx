@@ -28,6 +28,7 @@ import type { Placement, PlacementKind } from "./structure"
 import { infoStringToFiletype, type MarkdownCodeBlockRenderer, type WidthMethod } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { useClient } from "../context/client"
+import { useConfig } from "../config"
 import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useRoute } from "../context/route"
@@ -41,6 +42,7 @@ import { DialogSelect } from "../ui/dialog-select"
 import { useDialog } from "../ui/dialog"
 import { useToast } from "../ui/toast"
 import { useAttention } from "../context/attention"
+import path from "path"
 import { useStorage } from "../context/storage"
 import { useSessionTabs } from "../context/session-tabs"
 import { useOptionalPanel } from "../context/panel"
@@ -91,9 +93,12 @@ export type Registry = {
 // (hooks must run during component setup) and shared by every activation.
 export function usePluginHost() {
   const renderer = useRenderer()
+  const config = useConfig()
   return {
     owner: getOwner(),
     renderer,
+    // The directory the config file lives in: plugins that keep user-editable files put them beside it.
+    configDirectory: config.path ? path.dirname(config.path) : undefined,
     client: useClient(),
     data: useData(),
     route: useRoute(),
@@ -215,6 +220,11 @@ export function createPluginContext(input: {
   })
   context = {
     options: input.options ?? {},
+    paths: {
+      home: host.paths.home,
+      state: host.paths.state,
+      config: host.configDirectory,
+    },
     get location() {
       return host.location.current
     },

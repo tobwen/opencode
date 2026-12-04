@@ -568,6 +568,12 @@ export interface Composer {
 
 export interface Context {
   readonly options: Readonly<Record<string, any>>
+  /** Where the host keeps its files. `config` is the directory of the config file, absent when no file is loaded. */
+  readonly paths: {
+    readonly home: string
+    readonly state: string
+    readonly config?: string
+  }
   readonly location: LocationRef | undefined
   readonly app: App
   readonly renderer: CliRenderer
