@@ -89,6 +89,7 @@ test("the plugin context targets the active session and honours an explicit one"
     shortcuts: {},
     keymapState: {},
     sessionTabs: {},
+    paths: { home: "/home/test", state: "/state/test" },
     composer: api,
     route: { data: { type: "session", sessionID: active } },
   } as unknown as ReturnType<typeof usePluginHost>
@@ -112,6 +113,7 @@ test("outside a session route the composer API has nothing to write to", () => {
     shortcuts: {},
     keymapState: {},
     sessionTabs: {},
+    paths: { home: "/home/test", state: "/state/test" },
     composer: api,
     route: { data: { type: "home" } },
   } as unknown as ReturnType<typeof usePluginHost>
@@ -121,4 +123,23 @@ test("outside a session route the composer API has nothing to write to", () => {
   expect(composer.append("nowhere")).toBe(false)
   expect(composer.set("nowhere")).toBe(false)
   expect(composer.current()).toBeUndefined()
+})
+
+test("the context hands plugins the config directory for user-editable files", () => {
+  const api = createComposerApi("wcwidth")
+  const host = {
+    app: { version: "test", channel: "test" },
+    client: {},
+    keymap: {},
+    shortcuts: {},
+    keymapState: {},
+    sessionTabs: {},
+    paths: { home: "/home/test", state: "/state/test" },
+    configDirectory: "/home/test/.config/opencode",
+    composer: api,
+    route: { data: { type: "home" } },
+  } as unknown as ReturnType<typeof usePluginHost>
+  const registry: Registry = { has: () => false, set() {}, remove() {}, active: () => true }
+  const context = createPluginContext({ host, id: "test", options: undefined, owned: [], registry })
+  expect(context.paths).toEqual({ home: "/home/test", state: "/state/test", config: "/home/test/.config/opencode" })
 })
