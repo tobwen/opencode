@@ -233,6 +233,9 @@ const layer = Layer.effect(
                   if (paused) {
                     yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: paused.seconds })
                     yield* SessionPause.awaitDeadline(sessionID)
+                    // The queued item is the same request the armed pause just ran: consume it with the pause,
+                    // or it stays in the pending list and counts down a second time at a later boundary.
+                    yield* inbox.cancelWaits(sessionID)
                   }
                   // Delivery re-plans after preparation; only a fresh turn's entry may take a queued prompt.
                   const scope = entering && at._tag !== "Continue" ? promotable : "steer"

@@ -56,6 +56,9 @@ export const pauseUntil = Effect.fn("SessionPause.pauseUntil")(function* (
   sessionID: SessionSchema.ID,
   seconds: number,
 ) {
+  // The queued item carries the same request as the armed one: consuming it here drops the armed copy,
+  // or the next boundary would count down a second time for one `/wait`.
+  armed.delete(sessionID)
   deadlines.set(sessionID, (yield* Clock.currentTimeMillis) + seconds * 1000)
   yield* awaitDeadline(sessionID)
 })

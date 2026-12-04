@@ -372,6 +372,17 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   )
 
   /**
+   * Cancels every queued wait item of a session. The armed request is what actually pauses; a leftover
+   * item would keep the wait visible in the pending list and start a second countdown at a later
+   * boundary. Conflict-tolerant: an item another path just consumed is already gone.
+   */
+  const cancelWaits = (sessionID: SessionSchema.ID) =>
+    Effect.gen(function* () {
+      for (const item of yield* list(db, sessionID))
+        if (item.type === "wait") yield* cancel({ id: item.id, sessionID })
+    }).pipe(Effect.ignore)
+
+  /**
    * Promotes pending input into visible messages and returns the promoted count,
    * or undefined when the runner must first handle a pending control.
    * Steered compaction takes priority over pending prompts, without crossing a move.
@@ -390,6 +401,7 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     admitCompaction,
     admitWait,
     cancel,
+    cancelWaits,
     steer,
     queue,
   }

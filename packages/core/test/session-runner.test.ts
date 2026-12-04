@@ -5694,6 +5694,27 @@ describe("SessionRunnerLLM", () => {
     expect(yield* SessionPause.start(sessionID)).toEqual({ seconds: 10 })
   })
 
+  scenario("a wait for the next boundary consumes its queued item instead of waiting twice", function* (s) {
+    // The pause maps are process-global and keyed by session ID, so start from a released state.
+    yield* s.session.pauseSession({ sessionID, seconds: 0 })
+    // The server path of `/wait`: arms the pause and admits the visible inbox item.
+    yield* s.session.pauseSession({ sessionID, seconds: 10 })
+    yield* s.admit("After the wait")
+    yield* s.llm.push(TestLLM.text("Done", "text-after-wait"))
+
+    const run = yield* s.resume.pipe(Effect.forkChild)
+    // The boundary consumed the armed request and counts down before the prompt runs.
+    yield* TestClock.adjust("11 seconds")
+    yield* Fiber.join(run)
+
+    // The prompt ran after the pause, and the wait left the inbox instead of lingering as queued.
+    expect(s.requests).toHaveLength(1)
+    expect(userTexts(s.requests[0]!)).toEqual(["After the wait"])
+    expect(yield* s.inbox).toEqual([])
+    // One `/wait` counts down once: nothing is armed for a later boundary.
+    expect(yield* SessionPause.start(sessionID)).toBe(undefined)
+  })
+
   // A wait that is already counting down must not outlive an interrupt or a removal: the runner
   // holds it inside an uninterruptible mask, so only dropping the deadline ends it before the cap.
   scenario("an interrupt ends a running wait instead of holding until its deadline", function* (s) {
