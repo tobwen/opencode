@@ -25,6 +25,16 @@ const restored = new Map<string, { prompt: PromptInfo; at: number }[]>()
 
 const composers = new Map<string | undefined, PromptRef>()
 
+/** The composer mounted for a tab, or undefined when that tab is not showing. */
+export function sessionComposer(sessionID: string | undefined) {
+  return composers.get(sessionID)
+}
+
+/** The stashed draft text of a tab, read without consuming the draft. */
+export function stashedPromptText(sessionID: string | undefined) {
+  return byTab.get(sessionID)?.prompt.text
+}
+
 /** Marks a tab's mounted composer as the one {@link appendToSessionPrompt} writes to; returns its unregister. */
 export function registerComposer(sessionID: string | undefined, composer: PromptRef) {
   composers.set(sessionID, composer)
