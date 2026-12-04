@@ -14,6 +14,8 @@ export type DialogConfirmProps = {
     confirm?: string
     cancel?: string
   }
+  /** Overrides the configured default for this dialog; a destructive action can always start on cancel. */
+  initial?: "confirm" | "cancel"
 }
 
 const keys = ["cancel", "confirm"] as const
@@ -25,7 +27,7 @@ export function DialogConfirm(props: DialogConfirmProps) {
   const newDesigns = useNewDesigns()
   const [store, setStore] = createStore({
     // Cancel is the default so a stray Enter cannot run the action.
-    active: config.data.dialog.confirm_default,
+    active: props.initial ?? config.data.dialog.confirm_default,
   })
 
   const choose = (key: "confirm" | "cancel") => {

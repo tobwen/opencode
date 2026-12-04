@@ -352,6 +352,8 @@ export interface DialogConfirmOptions {
     readonly confirm?: string
     readonly cancel?: string
   }
+  /** Which button starts focused. Defaults to the user's `dialog.confirm_default` setting. */
+  readonly initial?: "confirm" | "cancel"
 }
 
 export interface DialogPromptOptions {

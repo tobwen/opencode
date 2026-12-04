@@ -452,6 +452,7 @@ export function createDialogApi(
               title={options.title}
               message={options.message}
               label={options.label}
+              initial={options.initial}
               onConfirm={() => done(true)}
               onCancel={() => done(false)}
             />
