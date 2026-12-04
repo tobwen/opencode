@@ -5694,6 +5694,51 @@ describe("SessionRunnerLLM", () => {
     expect(yield* SessionPause.start(sessionID)).toEqual({ seconds: 10 })
   })
 
+  // A wait that is already counting down must not outlive an interrupt or a removal: the runner
+  // holds it inside an uninterruptible mask, so only dropping the deadline ends it before the cap.
+  scenario("an interrupt ends a running wait instead of holding until its deadline", function* (s) {
+    const started = yield* Queue.unbounded<void>()
+    yield* s.bus.subscribe(SessionEvent.PauseStarted).pipe(
+      Stream.filter((event) => event.data.sessionID === sessionID),
+      Stream.runForEach(() => Queue.offer(started, void 0)),
+      Effect.forkScoped({ startImmediately: true }),
+    )
+    yield* s.sessionInbox.admit({
+      id: SessionMessage.ID.create(),
+      sessionID,
+      item: { type: "wait", payload: { seconds: 30 }, delivery: "queue" },
+    })
+    const run = yield* s.resume.pipe(Effect.forkChild)
+    // The boundary consumed the wait item and counts down before any request.
+    yield* Queue.take(started)
+    yield* TestClock.adjust("5 seconds")
+    expect(s.requests).toHaveLength(0)
+
+    yield* s.session.interrupt(sessionID)
+    yield* TestClock.adjust("250 millis")
+    expect(yield* Fiber.await(run)).toMatchObject({ _tag: "Failure" })
+    // 25 seconds of the deadline were still ahead, and no request ran.
+    expect(s.requests).toHaveLength(0)
+    // The interrupt dropped the armed request too, so no later boundary starts one.
+    expect(yield* SessionPause.start(sessionID)).toBe(undefined)
+  })
+
+  scenario("removing a session ends its running wait instead of blocking on the deadline", function* (s) {
+    yield* s.sessionInbox.admit({
+      id: SessionMessage.ID.create(),
+      sessionID,
+      item: { type: "wait", payload: { seconds: 30 }, delivery: "queue" },
+    })
+    const run = yield* s.resume.pipe(Effect.forkChild)
+    yield* TestClock.adjust("5 seconds")
+    expect(s.requests).toHaveLength(0)
+
+    // Without the cleanup this blocks on the drain's uninterruptible countdown for 25 more seconds.
+    yield* s.session.remove(sessionID)
+    expect(yield* Fiber.await(run)).toMatchObject({ _tag: "Failure" })
+    expect(yield* SessionPause.start(sessionID)).toBe(undefined)
+  })
+
   scenario("durably fails local tools left running by a prior process before continuing", function* (s) {
     yield* s.admit("Recover interrupted tool")
     yield* SessionInbox.promote(s.db, s.bus, sessionID, "steer")

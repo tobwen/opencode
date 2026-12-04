@@ -436,6 +436,12 @@ const layer = Layer.effect(
       view: (input) => sessions.operations.view(input.sessionID, input),
       remove: Effect.fn("Session.remove")(function* (sessionID) {
         yield* result.get(sessionID)
+        // A pending or running /wait must not hold removal: it blocks the drain's interrupt
+        // for up to its deadline. Cancel it like /wait 0 before waiting out the execution.
+        yield* sessions
+          .forSession(sessionID)
+          .pauseSession(0)
+          .pipe(Effect.catchTag("Session.NotFoundError", () => Effect.void))
         yield* execution.interrupt(sessionID)
         yield* execution.awaitIdle(sessionID)
         yield* jobs.cancelSession(sessionID)

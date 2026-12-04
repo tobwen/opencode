@@ -186,6 +186,16 @@ export const make = Effect.fn("Session.make")(function* () {
       ),
   )
   /**
+   * Cancels a session's queued `wait` items. Both a releasing `/wait 0` and an interrupt use this, so a
+   * wait either of them ended cannot re-arm at the next boundary. Cleanup failures are harmless: the
+   * item left the inbox while we looked, or the pause is already gone.
+   */
+  const cancelQueuedWaits = (sessionID: SessionSchema.ID) =>
+    Effect.gen(function* () {
+      for (const item of yield* admission.list(sessionID))
+        if (item.type === "wait") yield* admission.cancel({ id: item.id, sessionID })
+    }).pipe(Effect.ignore)
+  /**
    * Pauses the session's next boundary (the `/wait` command); 0 resumes at once. Not persisted.
    *
    * A waiting session gets a `wait` control item in its inbox, so the wait is visible in the pending list and can be
@@ -195,12 +205,7 @@ export const make = Effect.fn("Session.make")(function* () {
     yield* get(sessionID)
     const result = yield* SessionPause.pause(sessionID, seconds)
     // Replace a queued wait rather than stacking two: the newest request is the one the user means.
-    // Releasing also clears the item, or it would start a pause the user just cancelled. Cleanup failures are
-    // harmless: the item left the inbox while we looked, or the pause is already gone.
-    yield* Effect.gen(function* () {
-      for (const item of yield* admission.list(sessionID))
-        if (item.type === "wait") yield* admission.cancel({ id: item.id, sessionID })
-    }).pipe(Effect.ignore)
+    yield* cancelQueuedWaits(sessionID)
     if (seconds <= 0) return
     if (result.restarted) yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds })
     yield* admission.admitWait({ sessionID, seconds, delivery: "queue" }).pipe(Effect.ignore)
@@ -362,7 +367,16 @@ export const make = Effect.fn("Session.make")(function* () {
     admitSynthetic({ ...input, sessionID })
   const interrupt = Effect.fn("Session.interrupt")(
     (sessionID: SessionSchema.ID, options?: { readonly resume?: boolean }) =>
-      Effect.uninterruptible(execution.interrupt(sessionID, options)),
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          // An interrupt outranks a wait: without this cleanup, a running countdown holds the
+          // interrupt until its deadline (the runner's mask defers the fiber signal), and an
+          // armed or queued wait would re-arm at the boundary the interrupt resumes into.
+          yield* SessionPause.pause(sessionID, 0)
+          yield* cancelQueuedWaits(sessionID)
+          return yield* execution.interrupt(sessionID, options)
+        }),
+      ),
   )
   const stage = Effect.fn("Session.revert.stage")(function* (
     sessionID: SessionSchema.ID,

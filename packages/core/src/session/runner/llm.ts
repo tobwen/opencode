@@ -154,8 +154,10 @@ const layer = Layer.effect(
                 return DrainResult.Moved({ at: at._tag === "Fresh" ? { _tag: "Fresh", forced: false } : at })
               if (pending._tag === "Control" && pending.item.type === "wait") {
                 // A wait is a control, not a prompt: hold here and continue the same boundary afterwards.
+                // restore() lets an interrupt end the countdown; the surrounding mask would otherwise
+                // defer the fiber signal until the deadline passes.
                 yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: pending.item.payload.seconds })
-                yield* SessionPause.pauseUntil(sessionID, pending.item.payload.seconds)
+                yield* restore(SessionPause.pauseUntil(sessionID, pending.item.payload.seconds))
                 continue
               }
               if (pending._tag === "Control") {
