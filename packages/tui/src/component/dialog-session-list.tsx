@@ -127,7 +127,11 @@ export function DialogSessionList() {
     if (searchResults.loading) return searchResults.latest?.sessions ?? []
     const result = searchResults()
     if (result?.query !== query || result.allProjects !== allProjects() || result.error) return local
-    return result.sessions
+    // Sessions that exist only in this client have no server row yet; keep them in the list.
+    const admitted = local.filter((session) => data.session.isAdmitted(session.id))
+    if (admitted.length === 0) return result.sessions
+    const listed = new Set(result.sessions.map((session) => session.id))
+    return [...admitted.filter((session) => !listed.has(session.id)), ...result.sessions]
   })
   const searchState = createMemo(() => {
     const query = filter().trim()
@@ -289,6 +293,17 @@ export function DialogSessionList() {
           onTrigger: (option: { value: string }) => {
             if (toDelete() !== option.value) {
               setToDelete(option.value)
+              return
+            }
+            // A session that was never created exists only in this client.
+            if (data.session.isAdmitted(option.value)) {
+              data.session.abandon(option.value)
+              sessionTabs.close(option.value)
+              setSearchResults((result) =>
+                result
+                  ? { ...result, sessions: result.sessions.filter((session) => session.id !== option.value) }
+                  : result,
+              )
               return
             }
             void client.api.session

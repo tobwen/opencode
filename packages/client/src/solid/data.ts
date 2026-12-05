@@ -564,6 +564,12 @@ export function createData(config: CreateDataInput) {
       : { directory: location.directory, workspaceID: location.workspaceID }
   }
 
+  // A session that exists only in this client has nothing to sync: a request would
+  // 404 and evict the record. Callers get the local state instead.
+  function admittedSession(sessionID: string) {
+    return pendingCreates.has(sessionID)
+  }
+
   // Creates an admitted session on the server, once per session. Concurrent
   // callers share the request, and a failure keeps the admission so the next
   // server call can retry. The server returns the existing session for an ID it
@@ -1938,6 +1944,7 @@ export function createData(config: CreateDataInput) {
             : "starting"
         },
         sync(sessionID: string) {
+          if (admittedSession(sessionID)) return Promise.resolve()
           return sync.run(`session.pending:${sessionID}`, async () => {
             const started = deletionEpoch
             const updates = new Map<string, SessionInboxInfo | SessionInbox.Delivery | undefined>()
@@ -2015,10 +2022,14 @@ export function createData(config: CreateDataInput) {
           location,
         })
         // Same as an optimistic create: the empty collections must not be fetched
-        // before the session exists server-side.
+        // before the session exists server-side. Every session-scoped key the tab
+        // prefetch and the session view read is completed here, or their first read
+        // would ask the server for a session that does not exist yet.
         sync.complete(`session.family:${id}`)
         sync.complete(`session.pending:${id}`)
         sync.complete(`session.message:${id}`)
+        sync.complete(`session.permission:${id}`)
+        sync.complete(`session.form:${id}:`)
         anchored.add(id)
         return { id, commit: () => ensureAdmitted(id) }
       },
@@ -2036,6 +2047,10 @@ export function createData(config: CreateDataInput) {
       /** Whether the session exists only in this client. */
       isAdmitted(sessionID: string) {
         return pendingCreates.has(sessionID)
+      },
+      /** IDs of the sessions that exist only in this client, oldest first. */
+      admitted() {
+        return [...pendingCreates.keys()]
       },
       /** Drops a session that was never created, so an unused admission leaves no trace. */
       abandon(sessionID: string) {
@@ -2226,6 +2241,7 @@ export function createData(config: CreateDataInput) {
         })
       },
       sync(sessionID: string, options?: { children?: boolean }) {
+        if (admittedSession(sessionID)) return Promise.resolve()
         return sync.run(options?.children ? `session.family:${sessionID}` : `session:${sessionID}`, async () => {
           const started = deletionEpoch
           const [info, children] = await Promise.all([
@@ -2279,6 +2295,7 @@ export function createData(config: CreateDataInput) {
           )
         },
         sync(sessionID: string) {
+          if (admittedSession(sessionID)) return Promise.resolve()
           return sync.run(`session.message:${sessionID}`, async () => {
             const started = deletionEpoch
             // The loaded messages that are where the server has them, oldest first. An input's row sits where it was
@@ -2445,6 +2462,7 @@ export function createData(config: CreateDataInput) {
           )
         },
         sync(sessionID: string) {
+          if (admittedSession(sessionID)) return Promise.resolve()
           return sync.run(`session.permission:${sessionID}`, async () => {
             const started = deletionEpoch
             const list = await api().permission.list({ sessionID }).catch(evictMissing)
@@ -2478,6 +2496,7 @@ export function createData(config: CreateDataInput) {
           )
         },
         sync(sessionID: string, ref?: LocationRef) {
+          if (admittedSession(sessionID)) return Promise.resolve()
           const key = `session.form:${sessionID}:${sessionID === "global" ? locationKey(ref ?? defaultLocation()) : ""}`
           return sync.run(key, async () => {
             if (sessionID === "global") {

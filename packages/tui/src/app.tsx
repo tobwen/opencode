@@ -6,6 +6,7 @@ import "./component/spinner-renderable"
 import { Effect, Latch } from "effect"
 import { Service, type Endpoint } from "@opencode/client/effect/service"
 import { OpenCode, type SessionInfo } from "@opencode/client"
+import { SessionID } from "@opencode/schema/session-id"
 import { Global } from "@opencode/util/global"
 import { noTimeoutFetch } from "@opencode/util/no-timeout-fetch"
 import { ClipboardProvider, useClipboard } from "./context/clipboard"
@@ -326,6 +327,31 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
         const mode = handoff?.mode ?? (await renderer.waitForThemeMode(1000)) ?? "dark"
         if (renderer.isDestroyed) return
 
+        // Open in a session view by default. The ID is minted here, before the first
+        // frame, so the home screen never paints; the session is admitted locally in
+        // the app and only created on the server with its first prompt.
+        const startupArgs = { ...input.args }
+        if (
+          !startupArgs.continue &&
+          !startupArgs.sessionID &&
+          !startupArgs.fork &&
+          !startupArgs.newSessionID &&
+          config.session.start !== "home"
+        )
+          startupArgs.newSessionID = SessionID.create()
+        const startupPrompt = startupArgs.prompt
+          ? { text: startupArgs.prompt, files: [], agents: [], pasted: [] }
+          : undefined
+        const startupRoute = startupArgs.fork
+          ? undefined
+          : startupArgs.continue
+            ? { type: "session" as const, sessionID: "dummy" }
+            : startupArgs.sessionID
+              ? { type: "session" as const, sessionID: startupArgs.sessionID, prompt: startupPrompt }
+              : startupArgs.newSessionID
+                ? { type: "session" as const, sessionID: startupArgs.newSessionID, prompt: startupPrompt }
+                : undefined
+
         await render(() => {
           return (
             <LogProvider log={log}>
@@ -394,7 +420,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                 }}
                               >
                                 <ClipboardProvider value={clipboard}>
-                                  <ArgsProvider {...input.args}>
+                                  <ArgsProvider {...startupArgs}>
                                     <ConfigProvider
                                       config={config}
                                       service={input.config}
@@ -402,16 +428,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                     >
                                       <Keymap.Provider>
                                         <ToastProvider>
-                                          <RouteProvider
-                                            initialRoute={
-                                              input.args.continue
-                                                ? {
-                                                    type: "session",
-                                                    sessionID: "dummy",
-                                                  }
-                                                : undefined
-                                            }
-                                          >
+                                          <RouteProvider initialRoute={startupRoute}>
                                             <ClientProvider
                                               api={api}
                                               url={input.server.endpoint.url}
@@ -420,7 +437,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                               reconnectDelay={input.reconnectDelay}
                                             >
                                               <PermissionProvider>
-                                                <DataProvider directory={directory}>
+                                                <DataProvider
+                                                  directory={directory}
+                                                  startupSession={startupArgs.newSessionID}
+                                                >
                                                   <LocationProvider>
                                                     <SessionTabsProvider>
                                                       <SessionTerminalsProvider>
@@ -691,13 +711,18 @@ function App() {
   })
 
   const args = useArgs()
-  const startupText = args.sessionID || args.continue ? args.takePrompt() : undefined
-  const startupPrompt = startupText ? { text: startupText, files: [], agents: [], pasted: [] } : undefined
+  // --continue and --fork resolve their session after startup, so their prompt is taken here.
+  const lateText = args.continue || args.fork ? args.takePrompt() : undefined
+  const latePrompt = lateText ? { text: lateText, files: [], agents: [], pasted: [] } : undefined
 
   // Starts a session without asking the server first: the record is admitted
   // locally and the first prompt creates it. A session the user opens and leaves
   // without using therefore leaves nothing behind in the database.
   function startSession(target: LocationRef, id?: string) {
+    // An unused session is already waiting: reuse it instead of opening another
+    // empty tab next to it.
+    const unused = id ? undefined : data.session.admitted()[0]
+    if (unused) return { id: unused, commit: () => data.session.ensure(unused) }
     const agent = local.agent.current()
     const model = local.model.current()
     return data.session.admit({
@@ -708,39 +733,8 @@ function App() {
     })
   }
 
-  // v2 opens straight into a session view. Startup flags that name a session
-  // (--continue, --session, --fork) keep their own route, and `session.start:
-  // "home"` restores the entry screen.
-  let opened = false
-  createEffect(() => {
-    if (opened) return
-    if (config.data.session.start === "home") return
-    if (args.continue || args.sessionID || args.fork) return
-    if (client.connection.status() !== "connected") return
-    if (route.data.type !== "home") {
-      opened = true
-      return
-    }
-    if (!local.model.ready || !local.model.catalogReady) return
-    if (!local.agent.current() || !local.model.current()) return
-    opened = true
-    const prompt = args.takePrompt()
-    // --session with an ID the server does not know yet names this first session.
-    const admitted = startSession(
-      newSessionLocation(
-        config.data.session.new_location,
-        data.location.default().directory,
-        undefined,
-        location.error?.location,
-      ),
-      args.takeNewSessionID(),
-    )
-    route.navigate({
-      type: "session",
-      sessionID: admitted.id,
-      prompt: prompt ? { text: prompt, files: [], agents: [], pasted: [] } : undefined,
-    })
-  })
+  // The startup route already names the session the app opens on (see run()),
+  // and the data provider admits it before the first render.
   onMount(() => {
     batch(() => {
       if (args.agent) local.agent.set(args.agent)
@@ -753,13 +747,6 @@ function App() {
             duration: 3000,
           })
         local.model.set({ providerID, modelID }, { recent: true })
-      }
-      if (args.sessionID && !args.fork) {
-        route.navigate({
-          type: "session",
-          sessionID: args.sessionID,
-          prompt: startupPrompt,
-        })
       }
     })
   })
@@ -781,12 +768,12 @@ function App() {
         const match = response.data[0]?.id
         if (!match) return
         if (!args.fork) {
-          route.navigate({ type: "session", sessionID: match, prompt: startupPrompt })
+          route.navigate({ type: "session", sessionID: match, prompt: latePrompt })
           return
         }
         void client.api.session
           .fork({ sessionID: match })
-          .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+          .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: latePrompt }))
           .catch(toast.error)
       })
       .catch(toast.error)
@@ -799,7 +786,7 @@ function App() {
     forked = true
     void client.api.session
       .fork({ sessionID: args.sessionID })
-      .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+      .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: latePrompt }))
       .catch(toast.error)
   })
 

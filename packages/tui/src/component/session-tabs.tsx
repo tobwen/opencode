@@ -382,6 +382,7 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
   const clipboard = useClipboard()
   const toast = useToast()
   const client = useClient()
+  const data = useData()
   onCleanup(Keymap.use().mode.push("menu"))
   Keymap.createLayer(() => ({
     mode: "menu",
@@ -393,7 +394,14 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
         title="Remove session"
         message="This permanently deletes the session and subsessions."
         label={{ cancel: "Cancel", confirm: "Remove" }}
-        onConfirm={() => void client.api.session.remove({ sessionID }).catch(toast.error)}
+        onConfirm={() => {
+          // A session that was never created exists only in this client.
+          if (data.session.isAdmitted(sessionID)) {
+            props.tabs.close(sessionID)
+            return
+          }
+          void client.api.session.remove({ sessionID }).catch(toast.error)
+        }}
       />
     ))
   }

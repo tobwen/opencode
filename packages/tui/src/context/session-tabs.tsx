@@ -443,6 +443,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       },
       add() {
         if (!enabled()) return
+        // An unused session is already waiting: reuse it instead of opening another
+        // empty tab next to it.
+        const unused = data.session.admitted()[0]
+        if (unused) {
+          route.navigate({ type: "session", sessionID: unused })
+          return
+        }
         const sessionID = current()
         const currentLocation = (sessionID ? data.session.get(sessionID)?.location : undefined) ?? location.ref
         const admitted = data.session.admit({

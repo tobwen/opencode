@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { MouseButton } from "@opentui/core"
 import { createAppFixture } from "./fixture/app"
 import { json } from "./fixture/tui-client"
 
@@ -25,13 +26,14 @@ function sessionInfo(record: SessionInput) {
 async function launch() {
   const created: SessionInput[] = []
   const prompts: string[] = []
+
   const setup = await createAppFixture({
     width: 200,
     height: 40,
     // Closing a tab asks first by default; this test closes without the dialog.
     config: {
       animations: false,
-      session: { confirm_tab_close: false },
+      session: { start: "session", confirm_tab_close: false },
       keybinds: { "session.tab.close": "f6" },
     },
     fetch: async (url, request) => {
@@ -69,6 +71,8 @@ test("the app opens in a session view and writes nothing until the first prompt"
   const run = await launch()
   await using setup = run.setup
   await setup.ready
+  // The very first painted frame is already the session view, so the entry screen never flashes.
+  expect(setup.captureCharFrame()).not.toContain("▀▀█")
   const frame = await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
   // A session tab is open, and the home screen with its logo is gone.
   expect(frame).toContain("New session")
@@ -93,6 +97,8 @@ test("changing directory before the first prompt creates the session there", asy
   const setup = await createAppFixture({
     width: 200,
     height: 40,
+    // The default this suite covers; the fixture otherwise keeps the home entry screen.
+    config: { animations: false, session: { start: "session" } },
     fetch: async (url, request) => {
       // Every endpoint answers for the directory the client asks about, so the
       // catalog of the new directory is registered under that location.
@@ -144,6 +150,52 @@ test("changing directory before the first prompt creates the session there", asy
   fixture.mockInput.pressEnter()
   await fixture.waitForFrame(() => created.length === 1, { maxPasses: 200 })
   expect(created[0]?.location?.directory).toBe(target)
+}, 20_000)
+
+test("a second new session reuses the unused one", async () => {
+  const run = await launch()
+  await using setup = run.setup
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
+  const tabs = () => (setup.captureCharFrame().match(/New session - /g) ?? []).length
+  const before = tabs()
+  expect(before).toBeGreaterThan(0)
+
+  setup.mockInput.typeText("/new")
+  await setup.waitForFrame((frame) => frame.includes("/new"))
+  setup.mockInput.pressEnter()
+  await Bun.sleep(500)
+  expect(tabs()).toBe(before)
+
+  // The prompt still lands in that one session.
+  setup.mockInput.typeText("hello")
+  await setup.waitForFrame((frame) => frame.includes("hello"))
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => run.prompts.length === 1, { maxPasses: 200 })
+  expect(run.created.map((item) => item.id)).toEqual([run.prompts[0]])
+})
+
+test("an unused session can be removed from its tab", async () => {
+  const run = await launch()
+  await using setup = run.setup
+  await setup.ready
+  const frame = await setup.waitForFrame((frame) => frame.includes("New session - "), { maxPasses: 200 })
+
+  const lines = frame.split("\n")
+  const row = lines.findIndex((line) => line.includes("New session - "))
+  const column = (lines[row] ?? "").indexOf("New session - ")
+  await setup.mockMouse.click(column, row, MouseButton.RIGHT)
+  await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 200 })
+  const menu = setup.captureCharFrame().split("\n")
+  const item = menu.findIndex((line) => line.includes("Remove session"))
+  await setup.mockMouse.click((menu[item] ?? "").indexOf("Remove session"), item)
+  await setup.waitForFrame((frame) => frame.includes("This permanently deletes"), { maxPasses: 200 })
+  // The dialog starts on Cancel; move to Remove.
+  setup.mockInput.pressTab()
+  await Bun.sleep(100)
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => !frame.includes("New session - "), { maxPasses: 200 })
+  expect(run.created).toEqual([])
 }, 20_000)
 
 test("closing the unused session drops it instead of leaving a row", async () => {
