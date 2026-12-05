@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { MouseButton } from "@opentui/core"
 import { mkdirSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -35,7 +36,7 @@ async function launch(options: { state?: string; tabs?: boolean } = {}) {
     ...(options.state ? { state: options.state } : {}),
     config: {
       animations: false,
-      session: { start: "session" },
+      session: { start: "session", confirm_tab_close: true },
       ...(options.tabs ? { tabs: { mode: "on", layout: "vertical" as const } } : {}),
     },
     fetch: async (url, request) => {
@@ -93,6 +94,46 @@ test("a session added from the vertical tab rail is never requested from the ser
   await Bun.write("/work/projekte/dev/opencode/opencode/.tmp/tab-add.txt", after)
   expect(after).not.toContain("Session not found")
   expect(run.missing).toEqual([])
+  expect(run.created).toEqual([])
+})
+
+test("removing an unused session asks once and never for the close", async () => {
+  const run = await launch({ tabs: true })
+  await using setup = run.setup
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
+
+  const railRow = (text: string) => {
+    const lines = setup.captureCharFrame().split("\n")
+    return { lines, row: lines.findIndex((line) => line.includes(text)) }
+  }
+  const plus = railRow("+ ")
+  await setup.mockMouse.click((plus.lines[plus.row] ?? "").indexOf("+"), plus.row)
+  await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
+  const tabRow = railRow("New session")
+  expect(tabRow.row).toBeGreaterThanOrEqual(0)
+
+  // Right-click the tab to reach its menu, then remove it.
+  await setup.mockMouse.click((tabRow.lines[tabRow.row] ?? "").indexOf("New session"), tabRow.row, MouseButton.RIGHT)
+  const menu = await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 100 })
+  const menuRow = menu.split("\n").findIndex((line) => line.includes("Remove session"))
+  expect(menuRow).toBeGreaterThanOrEqual(0)
+  await setup.mockMouse.click((menu.split("\n")[menuRow] ?? "").indexOf("Remove session"), menuRow)
+  const confirm = await setup.waitForFrame((frame) => frame.includes("This permanently deletes"), { maxPasses: 100 })
+  const buttonRow = confirm.split("\n").findIndex((line) => line.includes("Cancel") && line.includes("Remove"))
+  expect(buttonRow).toBeGreaterThanOrEqual(0)
+  await setup.mockMouse.click((confirm.split("\n")[buttonRow] ?? "").indexOf("Remove"), buttonRow)
+  // Dialogs paint on the next frame, so render before judging what is on screen.
+  await setup.renderOnce()
+  await Bun.sleep(150)
+  await setup.renderOnce()
+
+  const after = setup.captureCharFrame()
+  // The removal is the confirmation; a second "Close tab" dialog must not appear,
+  // so the tab is gone right away instead of waiting for another answer.
+  expect(after).not.toContain("Close tab")
+  expect(after).not.toContain("Remove session")
+  expect(after).not.toContain("New session - ")
   expect(run.created).toEqual([])
 })
 
