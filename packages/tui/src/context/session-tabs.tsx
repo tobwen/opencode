@@ -243,6 +243,15 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // clients rely on this client reporting what its user has seen.
     const acknowledged = new Map<string, number>()
     const [viewRetry, setViewRetry] = createSignal(0)
+    // An unused session is not a session: drop its tab from storage on exit so the
+    // next start does not restore a tab that has no server row.
+    onCleanup(() => {
+      const unused = data.session.admitted()
+      if (unused.length === 0) return
+      update((draft) => {
+        draft.tabs = draft.tabs.filter((tab) => !unused.includes(tab.sessionID))
+      })
+    })
     let viewRetryTimer: ReturnType<typeof setTimeout> | undefined
     let viewRetryAttempt = 0
     onCleanup(() => clearTimeout(viewRetryTimer))

@@ -17,6 +17,9 @@ export async function createAppFixture(
     state?: string
     config?: Config.Info
     args?: TuiInput["args"]
+    // Terminal environment the app would inherit; without it the app skips
+    // pushing environment variables to the session.
+    environment?: Record<string, string>
     fetch?: FetchHandler
     // A renderer whose owner already set up its terminal, such as the simulation renderer.
     setup?: TestRendererSetup
@@ -67,6 +70,7 @@ export async function createAppFixture(
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       args: input.args ?? {},
       reconnectDelay: input.reconnectDelay,
+      ...(input.environment ? { environment: input.environment } : {}),
       log: () => {},
     }).pipe(
       Effect.provide(

@@ -395,11 +395,8 @@ export function Session(props: {
       ])
       const info = data.session.get(sessionID)
       if (!info) {
-        toast.show({
-          message: `Session not found: ${sessionID}`,
-          variant: "error",
-          duration: 5000,
-        })
+        // A tab can outlive its session: a session that was never created, or one
+        // removed elsewhere. Close it quietly instead of reporting a missing session.
         sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
         return
       }

@@ -22,6 +22,7 @@ import {
 } from "solid-js"
 import { onAnimationTick, Portal, useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
+import { isSessionNotFoundError } from "@opencode/client"
 import { useConfig } from "../config"
 import { useSessionTabs } from "../context/session-tabs"
 import { useData } from "../context/data"
@@ -400,7 +401,14 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
             props.tabs.close(sessionID)
             return
           }
-          void client.api.session.remove({ sessionID }).catch(toast.error)
+          // A session the server no longer has is already gone; close its tab instead of failing.
+          void client.api.session.remove({ sessionID }).catch((error) => {
+            if (isSessionNotFoundError(error)) {
+              props.tabs.close(sessionID)
+              return
+            }
+            toast.error(error)
+          })
         }}
       />
     ))

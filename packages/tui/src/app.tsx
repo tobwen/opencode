@@ -579,7 +579,10 @@ function App() {
     if (client.connection.status() !== "connected") return
     if (route.data.type !== "session") return
     const session = data.session.get(route.data.sessionID)
-    if (!session) return
+    if (session === undefined) return
+    // An admitted session has no server row yet: the create request carries its
+    // terminal environment, so pushing it here would 404.
+    if (data.session.isAdmitted(session.id)) return
     if (data.session.creating(session.id)) return
     if (terminalEnvironment.variables === undefined) return
     void client.api.session

@@ -1,6 +1,7 @@
 import { createMemo, createResource, createSignal, onMount, Show, type JSX } from "solid-js"
 import path from "path"
 import type { SessionInfo } from "@opencode/client"
+import { isSessionNotFoundError } from "@opencode/client"
 import { Project } from "@opencode/schema/project"
 import { TextAttributes, type RGBA } from "@opentui/core"
 import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
@@ -317,6 +318,16 @@ export function DialogSessionList() {
               })
               .catch((error) => {
                 setToDelete(undefined)
+                // A session the server no longer has is already gone.
+                if (isSessionNotFoundError(error)) {
+                  data.session.forget(option.value)
+                  setSearchResults((result) =>
+                    result
+                      ? { ...result, sessions: result.sessions.filter((session) => session.id !== option.value) }
+                      : result,
+                  )
+                  return
+                }
                 toast.show({
                   message: `Failed to delete session: ${errorMessage(error)}`,
                   variant: "error",
