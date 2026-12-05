@@ -270,13 +270,9 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       })
     })
 
-    // Viewed state is server-global, so acknowledgement runs even with tabs disabled: other
-    // clients rely on this client reporting what its user has seen.
-    const acknowledged = new Map<string, number>()
-    const [viewRetry, setViewRetry] = createSignal(0)
-    // An unused session is not a session: drop its tab from storage on exit so the
-    // next start does not restore a tab that has no server row. The finalizer is
-    // awaited on shutdown, so the write lands instead of racing the process exit.
+    // An unused session is not a session: drop its tab at exit so the next start never
+    // sees it. The load prune below is the crash safety net, but it writes asynchronously
+    // and the tab prefetch would ask the server about the draft before that write lands.
     onCleanup(
       useTuiLifecycle().add(async () => {
         const unused = data.session.admitted()
@@ -286,6 +282,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         })
       }),
     )
+
+    // Viewed state is server-global, so acknowledgement runs even with tabs disabled: other
+    // clients rely on this client reporting what its user has seen.
+    const acknowledged = new Map<string, number>()
+    const [viewRetry, setViewRetry] = createSignal(0)
     let viewRetryTimer: ReturnType<typeof setTimeout> | undefined
     let viewRetryAttempt = 0
     onCleanup(() => clearTimeout(viewRetryTimer))
@@ -334,7 +335,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // the first connection slots and switches still render from a warm cache.
     const openTabSessions = createMemo(() =>
       state()
-        .tabs.map((tab) => tab.sessionID)
+        .tabs
+        // A draft tab left by a crash is pruned at load; until that write lands it must
+        // not be synced, or the request 404s for a session that never existed.
+        .filter((tab) => !tab.ephemeral)
+        .map((tab) => tab.sessionID)
         .sort()
         .join("\n"),
     )
@@ -481,7 +486,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         if (state().tabs.some((tab) => tab.sessionID === session)) return
         cancelledTabs.delete(session)
         update((draft) => {
-          draft.tabs = openSessionTab(draft.tabs, { sessionID: session, title: title(session) })
+          draft.tabs = openSessionTab(draft.tabs, {
+            sessionID: session,
+            title: title(session),
+            // Same draft mark the route effect sets: a tab for a session without a
+            // row must not be restored after a restart.
+            ...(data.session.isAdmitted(session) ? { ephemeral: true as const } : {}),
+          })
         })
       },
       add() {

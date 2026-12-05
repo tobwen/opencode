@@ -84,11 +84,10 @@ test("a session added from the vertical tab rail is never requested from the ser
   await setup.ready
   const frame = await setup.waitForFrame((frame) => frame.includes("+"), { maxPasses: 200 })
 
-  const lines = frame.split("\n")
   // The rail renders its add affordance as a row starting with a plus.
-  const row = lines.findIndex((line) => line.trim().startsWith("+ "))
-  expect(row).toBeGreaterThanOrEqual(0)
-  await setup.mockMouse.click((lines[row] ?? "").indexOf("+"), row)
+  const plus = rowOf(frame, "+ ")
+  expect(plus.row).toBeGreaterThanOrEqual(0)
+  await setup.mockMouse.click((plus.lines[plus.row] ?? "").indexOf("+"), plus.row)
   await Bun.sleep(900)
 
   const after = setup.captureCharFrame()
@@ -103,26 +102,23 @@ test("removing an unused session asks once and never for the close", async () =>
   await setup.ready
   await setup.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
 
-  const railRow = (text: string) => {
-    const lines = setup.captureCharFrame().split("\n")
-    return { lines, row: lines.findIndex((line) => line.includes(text)) }
-  }
-  const plus = railRow("+ ")
+  const plus = rowOf(setup.captureCharFrame(), "+ ")
   await setup.mockMouse.click((plus.lines[plus.row] ?? "").indexOf("+"), plus.row)
   await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
-  const tabRow = railRow("New session")
+  const tabRow = rowOf(setup.captureCharFrame(), "New session")
   expect(tabRow.row).toBeGreaterThanOrEqual(0)
 
   // Right-click the tab to reach its menu, then remove it.
   await setup.mockMouse.click((tabRow.lines[tabRow.row] ?? "").indexOf("New session"), tabRow.row, MouseButton.RIGHT)
-  const menu = await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 100 })
-  const menuRow = menu.split("\n").findIndex((line) => line.includes("Remove session"))
-  expect(menuRow).toBeGreaterThanOrEqual(0)
-  await setup.mockMouse.click((menu.split("\n")[menuRow] ?? "").indexOf("Remove session"), menuRow)
-  const confirm = await setup.waitForFrame((frame) => frame.includes("This permanently deletes"), { maxPasses: 100 })
-  const buttonRow = confirm.split("\n").findIndex((line) => line.includes("Cancel") && line.includes("Remove"))
-  expect(buttonRow).toBeGreaterThanOrEqual(0)
-  await setup.mockMouse.click((confirm.split("\n")[buttonRow] ?? "").indexOf("Remove"), buttonRow)
+  const menu = rowOf(await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 100 }), "Remove session")
+  expect(menu.row).toBeGreaterThanOrEqual(0)
+  await setup.mockMouse.click((menu.lines[menu.row] ?? "").indexOf("Remove session"), menu.row)
+  const confirm = rowOf(
+    await setup.waitForFrame((frame) => frame.includes("This permanently deletes"), { maxPasses: 100 }),
+    "Cancel",
+  )
+  expect(confirm.row).toBeGreaterThanOrEqual(0)
+  await setup.mockMouse.click((confirm.lines[confirm.row] ?? "").indexOf("Remove"), confirm.row)
   // Dialogs paint on the next frame, so render before judging what is on screen.
   await setup.renderOnce()
   await Bun.sleep(150)
@@ -141,27 +137,39 @@ test("removing an unused session asks once and never for the close", async () =>
 
 const tabsFile = (state: string) => path.join(state, "test", "tui", "tabs.json")
 
-test("an unused session's tab is dropped when the TUI exits", async () => {
+// Finds the first rendered row that contains `text`, plus the frame it came from.
+function rowOf(frame: string, text: string) {
+  const lines = frame.split("\n")
+  return { lines, row: lines.findIndex((line) => line.includes(text)) }
+}
+
+test("an unused session is not restored by the next start", async () => {
   const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
-  const run = await launch({ state, tabs: true })
-  const setup = run.setup
+  const first = await launch({ state, tabs: true })
+  const setup = first.setup
   await setup.ready
   await setup.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
 
-  const rail = setup.captureCharFrame().split("\n")
-  const row = rail.findIndex((line) => line.trim().startsWith("+ "))
-  await setup.mockMouse.click((rail[row] ?? "").indexOf("+"), row)
+  const plus = rowOf(setup.captureCharFrame(), "+ ")
+  await setup.mockMouse.click((plus.lines[plus.row] ?? "").indexOf("+"), plus.row)
   await setup.waitForFrame((frame) => frame.includes("New session - "), { maxPasses: 200 })
 
-  const before = await Bun.file(tabsFile(state)).text()
-  const draft = JSON.parse(before) as { cwd: Record<string, { tabs: { sessionID: string }[] }> }
-  const sessionID = Object.values(draft.cwd).flatMap((scope) => scope.tabs)[0]?.sessionID
+  const persisted = JSON.parse(await Bun.file(tabsFile(state)).text()) as {
+    cwd: Record<string, { tabs: { sessionID: string }[] }>
+  }
+  const sessionID = Object.values(persisted.cwd).flatMap((scope) => scope.tabs)[0]?.sessionID
   expect(sessionID).toBeDefined()
-
-  // Shutdown awaits the exit work, so the file is final when the fixture is disposed.
   await setup[Symbol.asyncDispose]()
-  const after = await Bun.file(tabsFile(state)).text()
-  expect(after).not.toContain(sessionID!)
+
+  // The draft may still sit in the file; the next start drops it before it renders,
+  // so it never asks the server and never comes back as a tab.
+  const second = await launch({ state, tabs: true })
+  await using again = second.setup
+  await again.ready
+  await again.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
+  await Bun.sleep(300)
+  expect(second.missing).toEqual([])
+  expect(await Bun.file(tabsFile(state)).text()).not.toContain(sessionID!)
 })
 
 // The tab store keeps its state per scope; the fixture resolves the global one.

@@ -384,7 +384,6 @@ export function createPluginContext(input: {
         async set(model) {
           const sessionID = activeSession()
           if (!sessionID) return false
-          const previous = host.local.model.selection()
           host.local.model.set({ providerID: model.providerID, modelID: model.modelID })
           // `local.model.set` ignores a model the catalog does not offer; recording it
           // anyway would send the create request a model the session cannot run.
@@ -399,19 +398,12 @@ export function createPluginContext(input: {
             await host.data.session.ensure(sessionID)
           }
           // Throws on a server failure so the caller reports the real cause instead of
-          // repeating the request. The composer must not keep a model the session refused.
-          try {
-            await host.client.api.session.switchModel({
-              sessionID,
-              model: { ...selection, variant: model.variant ?? "default" },
-            })
-          } catch (error) {
-            if (previous) {
-              host.local.model.set({ providerID: previous.providerID, modelID: previous.modelID })
-              host.local.model.variant.set(previous.variant)
-            }
-            throw error
-          }
+          // repeating the request. The draft keeps the pick, as the built-in model
+          // picker does; the next submit commits it again.
+          await host.client.api.session.switchModel({
+            sessionID,
+            model: { ...selection, variant: model.variant ?? "default" },
+          })
           return true
         },
         variant: {
