@@ -541,6 +541,12 @@ export interface UI {
   readonly model: {
     /** The prompt's selected model; variant is undefined for the model default. Reactive when read in a Solid computation. */
     current(): { readonly providerID: string; readonly modelID: string; readonly variant?: string } | undefined
+    /**
+     * Switches the active session to another model now. A session that has no server row
+     * yet carries the model into its create request, so this works before the first
+     * prompt. Returns false when no session is active.
+     */
+    set(model: { readonly providerID: string; readonly modelID: string; readonly variant?: string }): Promise<boolean>
     readonly variant: {
       /** Variant IDs of the selected model. Reactive when read in a Solid computation. */
       list(): readonly string[]
