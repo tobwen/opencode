@@ -82,6 +82,16 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       key: "sessionID",
     })
     const fallback = empty()
+    // A tab for a session that was never created is a working draft, not history: drop
+    // leftovers from a previous run before the strip renders them, so they do not all
+    // close (and look deleted) at startup.
+    const ephemeral = (state: TabsState) => state.tabs.some((tab) => tab.ephemeral)
+    if (ephemeral(store.global) || Object.values(store.cwd).some(ephemeral)) {
+      void updateStore((draft) => {
+        draft.global.tabs = draft.global.tabs.filter((tab) => !tab.ephemeral)
+        for (const state of Object.values(draft.cwd)) state.tabs = state.tabs.filter((tab) => !tab.ephemeral)
+      })
+    }
     const [promptPulses, setPromptPulses] = createSignal<Record<string, number>>({})
     let history: SessionTabHistory = { entries: [], index: -1 }
     // User-closed tabs eligible for reopening; in-memory like history, deleted sessions pruned.
@@ -136,7 +146,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     const normalize = (value: TabsState) => ({
       tabs: value.tabs.reduce<SessionTab[]>((tabs, tab) => {
         const sessionID = root(tab.sessionID)
-        return openSessionTab(tabs, { sessionID, title: title(sessionID, tab.title) })
+        return openSessionTab(tabs, {
+          sessionID,
+          title: title(sessionID, tab.title),
+          ...(tab.ephemeral ? { ephemeral: true as const } : {}),
+        })
       }, []),
       unread: {},
     })
@@ -229,15 +243,32 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
           const fallback = newTab() ? NEW_SESSION_TAB_TITLE : undefined
           update((draft) => {
             if (cancelledTabs.has(sessionID)) return
-            const tab = {
+            const tab: SessionTab = {
               sessionID,
               title: title(sessionID, draft.tabs.find((tab) => tab.sessionID === sessionID)?.title, fallback),
+              ...(data.session.isAdmitted(sessionID) ? { ephemeral: true as const } : {}),
             }
             draft.tabs = openSessionTab(draft.tabs, tab)
           })
         },
       ),
     )
+
+    // Once the session exists, its tab becomes history: clear the draft mark so the
+    // next start keeps it.
+    createEffect(() => {
+      const draft = state().tabs.filter(
+        (tab) => tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID),
+      )
+      if (draft.length === 0) return
+      update((state) => {
+        state.tabs = state.tabs.map((tab) =>
+          tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID)
+            ? { sessionID: tab.sessionID, title: tab.title }
+            : tab,
+        )
+      })
+    })
 
     // Viewed state is server-global, so acknowledgement runs even with tabs disabled: other
     // clients rely on this client reporting what its user has seen.
