@@ -91,7 +91,6 @@ test("a session added from the vertical tab rail is never requested from the ser
   await Bun.sleep(900)
 
   const after = setup.captureCharFrame()
-  await Bun.write("/work/projekte/dev/opencode/opencode/.tmp/tab-add.txt", after)
   expect(after).not.toContain("Session not found")
   expect(run.missing).toEqual([])
   expect(run.created).toEqual([])
@@ -137,19 +136,55 @@ test("removing an unused session asks once and never for the close", async () =>
   expect(run.created).toEqual([])
 })
 
+const tabsFile = (state: string) => path.join(state, "test", "tui", "tabs.json")
+
+// The tab store keeps its state per scope; the fixture resolves the global one.
+function seedTabs(state: string, tabs: object[]) {
+  mkdirSync(path.dirname(tabsFile(state)), { recursive: true })
+  writeFileSync(tabsFile(state), JSON.stringify({ global: { tabs, unread: {} }, cwd: {} }))
+}
+
 test("a restored tab for a session that never existed closes without an error", async () => {
   const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
-  mkdirSync(path.join(state, "latest", "tui"), { recursive: true })
   // A previous run left a tab for a session that was never created.
-  writeFileSync(
-    path.join(state, "latest", "tui", "plugin.session-tabs.json"),
-    JSON.stringify({ tabs: [{ sessionID: "ses_never_created" }], active: "ses_never_created" }),
-  )
+  seedTabs(state, [{ sessionID: "ses_never_created" }])
   const run = await launch({ state, tabs: true })
   await using setup = run.setup
   await setup.ready
   await Bun.sleep(1200)
   const frame = setup.captureCharFrame()
-  await Bun.write("/work/projekte/dev/opencode/opencode/.tmp/tab-restore.txt", frame)
   expect(frame).not.toContain("Session not found")
+  expect(frame).not.toContain("Close tab")
+})
+
+test("a tab left over from an unused session is dropped before it renders", async () => {
+  const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
+  // Draft tabs are marked ephemeral; a restart must not restore (and then close) them all.
+  seedTabs(state, [{ sessionID: "ses_draft", ephemeral: true }])
+  const run = await launch({ state, tabs: true })
+  await using setup = run.setup
+  await setup.ready
+  await Bun.sleep(600)
+  // No request for the draft: it is gone before any sync runs.
+  expect(run.missing).toEqual([])
+  expect(run.created).toEqual([])
+  const persisted = await Bun.file(tabsFile(state)).text()
+  expect(persisted).not.toContain("ses_draft")
+})
+
+test("the startup session keeps its tab as a draft until it is created", async () => {
+  const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
+  const run = await launch({ state, tabs: true })
+  await using setup = run.setup
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
+  await Bun.sleep(300)
+  const persisted = JSON.parse(await Bun.file(tabsFile(state)).text()) as {
+    global: { tabs: { sessionID: string; ephemeral?: boolean }[] }
+    cwd: Record<string, { tabs: { sessionID: string; ephemeral?: boolean }[] }>
+  }
+  const tabs = [persisted.global.tabs, ...Object.values(persisted.cwd).map((scope) => scope.tabs)].flat()
+  // Nothing was created, so the tab must be marked as a draft and not survive a restart.
+  expect(tabs.some((tab) => tab.ephemeral === true)).toBe(true)
+  expect(run.created).toEqual([])
 })
