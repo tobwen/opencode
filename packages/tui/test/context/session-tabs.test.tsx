@@ -60,6 +60,7 @@ async function renderSessionTabs(
   }
   const events = createEventStream()
   const sessions: string[] = []
+  const created: { id: string; model?: unknown }[] = []
   const views: string[] = []
   const viewWatermarks: number[] = []
   const locations: string[] = []
@@ -102,6 +103,11 @@ async function renderSessionTabs(
       const time = (sessionTimes[viewed] ??= {})
       time.viewed = Math.min(payload.idle, time.idle ?? payload.idle)
       return new Response(null, { status: 204 })
+    }
+    if (url.pathname === "/api/session" && request.method === "POST") {
+      const payload = (await request.json()) as { id: string; model?: unknown }
+      created.push(payload)
+      return json({ data: sessionInfo(payload.id) })
     }
     const sessionID = url.pathname.match(/^\/api\/session\/([^/]+)$/)?.[1]
     if (!sessionID) return undefined
@@ -188,6 +194,7 @@ async function renderSessionTabs(
     route,
     data,
     sessions,
+    created,
     views,
     viewWatermarks,
     locations,
@@ -820,6 +827,27 @@ test("add opens the new session tab in the resolved server launch directory", as
     // The admitted session takes the new tab right away, before any prompt creates it.
     await wait(() => setup.tabs.tabs().some((tab) => tab.sessionID === added?.id))
     expect(setup.tabs.tabs().map((tab) => tab.sessionID)).toEqual(["first", added!.id])
+  } finally {
+    await setup.destroy()
+  }
+})
+
+test("a model change on an unused session travels with its create request", async () => {
+  const setup = await renderSessionTabs("first")
+
+  try {
+    await wait(() => setup.tabs.current() === "first" && setup.data.session.get("first") !== undefined)
+    setup.tabs.add()
+    const route = setup.route.data
+    const added = route.type === "session" ? setup.data.session.get(route.sessionID) : undefined
+    expect(added).toBeDefined()
+
+    // No server row yet: the change is kept for the create, so the session never
+    // reaches the server with the model it had before the switch.
+    expect(setup.data.session.setModel(added!.id, { providerID: "demo", id: "model-b" })).toBe(true)
+    await setup.data.session.ensure(added!.id)
+    await wait(() => setup.created.some((item) => item.id === added!.id))
+    expect(setup.created.find((item) => item.id === added!.id)?.model).toEqual({ providerID: "demo", id: "model-b" })
   } finally {
     await setup.destroy()
   }
