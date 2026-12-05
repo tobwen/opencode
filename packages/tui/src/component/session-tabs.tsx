@@ -58,6 +58,7 @@ import "./spinner-renderable"
 import { SPINNER_FRAMES } from "./spinner-frames"
 import { SessionTabsRailControls, SessionTabHalfRow } from "./session-tabs-rail"
 import { useCloseSessionTab } from "./session-tabs-close"
+import { deleteSession } from "../util/session-delete"
 import "./title-shimmer"
 
 export const TAB_SPINNERS = {
@@ -396,24 +397,10 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
         message="This permanently deletes the session and subsessions."
         label={{ cancel: "Cancel", confirm: "Remove" }}
         onConfirm={() => {
-          // A session that was never created exists only in this client.
-          if (data.session.isAdmitted(sessionID)) {
-            props.tabs.close(sessionID)
-            return
-          }
-          // A session the server no longer has is already gone; close its tab instead of failing.
-          // Forget it first so the close does not ask again: the removal was the confirmation.
-          const forget = () => {
-            data.session.forget(sessionID)
-            props.tabs.close(sessionID)
-          }
-          void client.api.session
-            .remove({ sessionID })
-            .then(forget)
-            .catch((error) => {
-              if (isSessionNotFoundError(error)) return forget()
-              toast.error(error)
-            })
+          // The removal was the confirmation, so the tab closes without asking again.
+          void deleteSession(client, data, sessionID)
+            .then(() => props.tabs.close(sessionID))
+            .catch(toast.error)
         }}
       />
     ))
