@@ -48,7 +48,7 @@ export function TestTuiContexts(
         <TuiAppProvider value={{ name: "test", version: "test", channel: "test" }}>
           <TuiTerminalEnvironmentProvider value={{ platform: "linux" }}>
             <TuiStartupProvider value={{ skipInitialLoading: false }}>
-              {/* Tests that render the tab strip need a lifecycle to register exit work. */}
+              {/* The tab strip registers exit work, so tests that render it need a lifecycle. */}
               <TuiLifecycleProvider value={{ add: () => () => {} }}>
                 <ClipboardProvider value={props.clipboard ?? clipboard}>{props.children}</ClipboardProvider>
               </TuiLifecycleProvider>
