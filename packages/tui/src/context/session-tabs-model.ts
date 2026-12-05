@@ -1,6 +1,8 @@
 export type SessionTab = {
   sessionID: string
   title?: string
+  /** The session has no server row yet, so this tab must not survive a restart. */
+  ephemeral?: true
 }
 
 export type SessionTabUnread = "activity" | "error"
