@@ -26,6 +26,7 @@ function setup(route: Route) {
     shortcuts: {},
     keymapState: {},
     sessionTabs: {},
+    paths: { home: "/home/test", state: "/state/test" },
     toast: { show: (toast: Shown) => shown.push(toast) },
     route: {
       get data() {
