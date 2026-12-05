@@ -475,6 +475,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         if (!enabled()) return
         const target = sessionID ? root(sessionID) : current()
         // A session that was never created leaves no trace when its tab closes.
+        const unused = target !== undefined && data.session.isAdmitted(target)
         if (target) data.session.abandon(target)
         if (!target) {
           const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
@@ -486,13 +487,15 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         const perform = () => {
           const index = state().tabs.findIndex((tab) => tab.sessionID === target)
           const tab = state().tabs[index]
-          if (tab) setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
+          // A deleted session stays gone; offering it in recently closed would reopen a dead tab.
+          if (tab && data.session.get(target)) setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
           remove(target, true)
         }
         // Every close path lands here, so the confirmation is asked once instead of per caller.
-        // perform is handed over so the confirmed close cannot re-enter this branch.
+        // perform is handed over so the confirmed close cannot re-enter this branch. There is
+        // nothing to confirm for a tab whose session was never created or is already deleted.
         const confirm = closeConfirmer()
-        if (config.session.confirm_tab_close && confirm) {
+        if (!unused && data.session.get(target) && config.session.confirm_tab_close && confirm) {
           confirm(target, perform)
           return
         }

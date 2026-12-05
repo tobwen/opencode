@@ -396,7 +396,7 @@ export function Session(props: {
       const info = data.session.get(sessionID)
       if (!info) {
         // A tab can outlive its session: a session that was never created, or one
-        // removed elsewhere. Close it quietly instead of reporting a missing session.
+        // removed elsewhere. Drop the tab quietly instead of reporting a missing session.
         sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
         return
       }

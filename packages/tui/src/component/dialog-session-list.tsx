@@ -299,6 +299,7 @@ export function DialogSessionList() {
             // A session that was never created exists only in this client.
             if (data.session.isAdmitted(option.value)) {
               data.session.abandon(option.value)
+              // The delete above is the confirmation; do not ask again about the tab.
               sessionTabs.close(option.value)
               setSearchResults((result) =>
                 result
@@ -310,6 +311,8 @@ export function DialogSessionList() {
             void client.api.session
               .remove({ sessionID: option.value })
               .then(() => {
+                data.session.forget(option.value)
+                sessionTabs.close(option.value)
                 setSearchResults((result) =>
                   result
                     ? { ...result, sessions: result.sessions.filter((session) => session.id !== option.value) }
@@ -321,6 +324,7 @@ export function DialogSessionList() {
                 // A session the server no longer has is already gone.
                 if (isSessionNotFoundError(error)) {
                   data.session.forget(option.value)
+                  sessionTabs.close(option.value)
                   setSearchResults((result) =>
                     result
                       ? { ...result, sessions: result.sessions.filter((session) => session.id !== option.value) }
