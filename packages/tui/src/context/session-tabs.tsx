@@ -445,8 +445,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         if (!enabled()) return
         const sessionID = current()
         const currentLocation = (sessionID ? data.session.get(sessionID)?.location : undefined) ?? location.ref
-        route.navigate({
-          type: "home",
+        const admitted = data.session.admit({
           location: newSessionLocation(
             config.session.new_location,
             data.location.default().directory,
@@ -454,10 +453,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
             location.error?.location,
           ),
         })
+        route.navigate({ type: "session", sessionID: admitted.id })
       },
       close(sessionID?: string) {
         if (!enabled()) return
         const target = sessionID ? root(sessionID) : current()
+        // A session that was never created leaves no trace when its tab closes.
+        if (target) data.session.abandon(target)
         if (!target) {
           const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
           history = previous.history

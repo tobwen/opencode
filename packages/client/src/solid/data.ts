@@ -524,6 +524,19 @@ export function createData(config: CreateDataInput) {
   // to exist server-side instead of failing with "not found".
   const creating = new Map<string, Promise<unknown>>()
 
+  // Sessions admitted locally and not yet created on the server. The session
+  // list and the session view show them like any other session, but no row
+  // exists until the first server call commits them, so a session the user
+  // opens and leaves without using leaves nothing behind in the database.
+  const pendingCreates = new Map<
+    string,
+    {
+      payload: { title?: string; agent?: string; model?: ModelRef; projectID?: string }
+      location: LocationRef
+      request?: Promise<SessionInfo | undefined>
+    }
+  >()
+
   // Per-session send chain: prompts, compactions and the requests a caller
   // puts in it with `sequence` must reach the server in submission order.
   // Each waits for the previous POST to settle, so one failure does not block
@@ -543,6 +556,40 @@ export function createData(config: CreateDataInput) {
     void promise.then(settle, settle)
   }
 
+  // A location as the API expects it: only the fields of a reference, so a
+  // richer location object (a directory listing) cannot leak into a payload.
+  function toLocationRef(location: LocationRef): LocationRef {
+    return location.workspaceID === undefined
+      ? { directory: location.directory }
+      : { directory: location.directory, workspaceID: location.workspaceID }
+  }
+
+  // Creates an admitted session on the server, once per session. Concurrent
+  // callers share the request, and a failure keeps the admission so the next
+  // server call can retry. The server returns the existing session for an ID it
+  // already has, so a retry after a lost response is safe.
+  function ensureAdmitted(sessionID: string): Promise<SessionInfo | undefined> {
+    const entry = pendingCreates.get(sessionID)
+    if (!entry) return Promise.resolve(undefined)
+    if (entry.request) return entry.request
+    const request = Promise.resolve()
+      .then(() => api().session.create({ ...entry.payload, id: sessionID, location: entry.location }))
+      .then((info) => {
+        pendingCreates.delete(sessionID)
+        sessionOutbox.delete(sessionID)
+        result.session.remember(info)
+        return info
+      })
+      .catch((error: unknown) => {
+        // Keep the admission: the session view is still mounted and the user's
+        // next submit retries instead of landing on a session the server lost.
+        if (pendingCreates.get(sessionID) === entry) entry.request = undefined
+        throw error
+      })
+    entry.request = request
+    return request
+  }
+
   // Capture creation before settlement clears its entry, so dependent RPCs still see a failed create. The chain's
   // link is the request itself, or `link` of it for a request that stays open after the server has it.
   function sendAdmission<Value>(
@@ -552,9 +599,12 @@ export function createData(config: CreateDataInput) {
     link?: (request: Promise<Value>) => Promise<unknown>,
   ) {
     const created = creating.get(sessionID)
+    // A session that only exists in this client is created before the send, so
+    // every path that talks to the server commits it implicitly.
+    const admitted = pendingCreates.has(sessionID) ? ensureAdmitted(sessionID) : undefined
     const previous = sending.get(sessionID)
     const request = Promise.resolve()
-      .then(() => Promise.all([gate, created, previous]))
+      .then(() => Promise.all([gate, created, admitted, previous]))
       .then(send)
     track(
       sending,
@@ -1933,6 +1983,69 @@ export function createData(config: CreateDataInput) {
         invalidate(sessionID: string) {
           sync.invalidate(`session.pending:${sessionID}`)
         },
+      },
+      // Admits a session locally without touching the server: the record shows
+      // in the list and the session view mounts on it, but nothing is written
+      // until `commit` (or the first prompt, which commits implicitly). The
+      // returned `commit` resolves to the durable session.
+      admit(input: {
+        id?: string
+        title?: string
+        agent?: string
+        model?: ModelRef
+        location?: LocationRef
+        projectID?: string
+      }) {
+        const { projectID, ...payload } = input
+        const id = payload.id ?? SessionID.create()
+        const location = toLocationRef(payload.location ?? defaultLocation())
+        const now = Date.now()
+        clearDeleted(id)
+        sessionOutbox.add(id)
+        pendingCreates.set(id, { payload: { ...payload, projectID }, location })
+        result.session.remember({
+          id,
+          projectID: projectID ?? store.location[locationKey(location)]?.info?.project.id ?? "",
+          agent: payload.agent,
+          model: payload.model,
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: now, updated: now },
+          title: payload.title,
+          location,
+        })
+        // Same as an optimistic create: the empty collections must not be fetched
+        // before the session exists server-side.
+        sync.complete(`session.family:${id}`)
+        sync.complete(`session.pending:${id}`)
+        sync.complete(`session.message:${id}`)
+        anchored.add(id)
+        return { id, commit: () => ensureAdmitted(id) }
+      },
+      /** Creates an admitted session on the server; a no-op for any other session. */
+      ensure: ensureAdmitted,
+      /** Moves a session that exists only in this client, before it is created. */
+      relocate(sessionID: string, location: LocationRef) {
+        const entry = pendingCreates.get(sessionID)
+        if (!entry || entry.request) return false
+        entry.location = toLocationRef(location)
+        const info = store.session.info[sessionID]
+        if (info) result.session.remember({ ...info, location })
+        return true
+      },
+      /** Whether the session exists only in this client. */
+      isAdmitted(sessionID: string) {
+        return pendingCreates.has(sessionID)
+      },
+      /** Drops a session that was never created, so an unused admission leaves no trace. */
+      abandon(sessionID: string) {
+        const entry = pendingCreates.get(sessionID)
+        // A create already in flight will leave a row, so its session is no longer abandonable.
+        if (!entry || entry.request) return false
+        pendingCreates.delete(sessionID)
+        sessionOutbox.delete(sessionID)
+        removeSession(sessionID)
+        return true
       },
       // Optimistic session creation: admit a local record under a
       // client-minted ID so a session view can mount immediately, then create

@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test"
+import { createAppFixture } from "./fixture/app"
+import { json } from "./fixture/tui-client"
+
+const location = {
+  directory: "/tmp/opencode/packages/tui",
+  project: { id: "project", directory: "/tmp/opencode", canonical: "/tmp/opencode" },
+}
+
+type SessionInput = { id?: string; location?: { directory: string } }
+
+function sessionInfo(record: SessionInput) {
+  return {
+    ...record,
+    location: record.location ?? { directory: location.directory },
+    projectID: "project",
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: 0, updated: 0 },
+  }
+}
+
+// The app opens in a session view without creating anything on the server; the
+// first prompt creates that session under the ID the view already shows.
+async function launch() {
+  const created: SessionInput[] = []
+  const prompts: string[] = []
+  const setup = await createAppFixture({
+    width: 200,
+    height: 40,
+    // Closing a tab asks first by default; this test closes without the dialog.
+    config: {
+      animations: false,
+      session: { confirm_tab_close: false },
+      keybinds: { "session.tab.close": "f6" },
+    },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/fs/list") return json({ location, data: [] })
+      if (url.pathname === "/api/agent")
+        return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "demo", name: "Demo" }] })
+      if (url.pathname === "/api/model")
+        return json({ location, data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }] })
+      if (url.pathname === "/api/session" && request.method === "POST") {
+        const record = (await request.json()) as SessionInput
+        created.push(record)
+        return json({ data: sessionInfo(record) })
+      }
+      if (/^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) {
+        prompts.push(url.pathname.split("/")[3] ?? "")
+        return json({ data: {} })
+      }
+      if (url.pathname === "/api/session" && request.method === "GET") return json({ data: [] })
+      if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
+        return json({ data: [], cursor: {} })
+      if (/^\/api\/session\/[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
+      if (/^\/api\/session\/[^/]+$/.test(url.pathname)) {
+        const record = created.find((item) => item.id === url.pathname.split("/")[3])
+        if (!record) return json({ message: "not found" }, { status: 404 })
+        return json({ data: sessionInfo(record) })
+      }
+      return undefined
+    },
+  })
+  return { setup, created, prompts }
+}
+
+test("the app opens in a session view and writes nothing until the first prompt", async () => {
+  const run = await launch()
+  await using setup = run.setup
+  await setup.ready
+  const frame = await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
+  // A session tab is open, and the home screen with its logo is gone.
+  expect(frame).toContain("New session")
+  expect(frame).not.toContain("▀▀█")
+
+  // Nothing was created: opening the app must not leave an empty session behind.
+  await Bun.sleep(400)
+  expect(run.created).toEqual([])
+
+  setup.mockInput.typeText("hello")
+  await setup.waitForFrame((frame) => frame.includes("hello"))
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => run.prompts.length === 1, { maxPasses: 200 })
+
+  // The prompt went to the ID the view was showing, and that ID was created first.
+  expect(run.created.map((item) => item.id)).toEqual([run.prompts[0]])
+})
+
+test("changing directory before the first prompt creates the session there", async () => {
+  const created: SessionInput[] = []
+  const target = "/tmp/opencode-elsewhere"
+  const setup = await createAppFixture({
+    width: 200,
+    height: 40,
+    fetch: async (url, request) => {
+      // Every endpoint answers for the directory the client asks about, so the
+      // catalog of the new directory is registered under that location.
+      const asked = url.searchParams.get("location[directory]") ?? location.directory
+      const at = {
+        directory: asked,
+        project: { id: "project", directory: asked, canonical: asked },
+      }
+      if (url.pathname === "/api/location") return json(at)
+      if (url.pathname === "/api/fs/list") return json({ location: at, data: [] })
+      if (url.pathname === "/api/agent")
+        return json({ location: at, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+      if (url.pathname === "/api/provider") return json({ location: at, data: [{ id: "demo", name: "Demo" }] })
+      if (url.pathname === "/api/model")
+        return json({ location: at, data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }] })
+      if (url.pathname === "/api/session" && request.method === "POST") {
+        const record = (await request.json()) as SessionInput
+        created.push(record)
+        return json({ data: sessionInfo(record) })
+      }
+      if (/^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) return json({ data: {} })
+      if (url.pathname === "/api/session" && request.method === "GET") return json({ data: [] })
+      if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
+        return json({ data: [], cursor: {} })
+      if (/^\/api\/session\/[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
+      if (/^\/api\/session\/[^/]+$/.test(url.pathname)) {
+        const record = created.find((item) => item.id === url.pathname.split("/")[3])
+        if (!record) return json({ message: "not found" }, { status: 404 })
+        return json({ data: sessionInfo(record) })
+      }
+      return undefined
+    },
+  })
+  await using fixture = setup
+  await fixture.ready
+  await fixture.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
+
+  // The session does not exist server-side yet, so /cd belongs to the pending create.
+  fixture.mockInput.typeText(`/cd ${target}`)
+  await fixture.waitForFrame((frame) => frame.includes(target))
+  // Escape closes the directory completion, Enter then submits the command.
+  fixture.mockInput.pressEscape()
+  fixture.mockInput.pressEnter()
+  await Bun.sleep(500)
+  expect(created).toEqual([])
+
+  fixture.mockInput.typeText("hello")
+  await fixture.waitForFrame((frame) => frame.includes("hello"))
+  fixture.mockInput.pressEnter()
+  await fixture.waitForFrame(() => created.length === 1, { maxPasses: 200 })
+  expect(created[0]?.location?.directory).toBe(target)
+}, 20_000)
+
+test("closing the unused session drops it instead of leaving a row", async () => {
+  const run = await launch()
+  await using setup = run.setup
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("New session"), { maxPasses: 200 })
+
+  // F6 closes the tab; an uncreated session must not survive as a tab.
+  setup.mockInput.pressKey("F6")
+  await setup.waitForFrame((frame) => !frame.includes("New session"), { maxPasses: 200 })
+  await Bun.sleep(300)
+  expect(run.created).toEqual([])
+})

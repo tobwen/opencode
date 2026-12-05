@@ -218,7 +218,9 @@ export function Session(props: {
 
   createEffect(() => {
     const title = Locale.truncate(session()?.title ?? "", 50)
-    epilogue.session({ title, sessionID: session()?.id })
+    const id = session()?.id
+    // A session that exists only in this client cannot be continued after exit.
+    epilogue.session(id && data.session.isAdmitted(id) ? undefined : { title, sessionID: id })
   })
   onCleanup(() => epilogue.session())
   const descendantSessionIDs = createMemo(() => {

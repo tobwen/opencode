@@ -99,6 +99,7 @@ import { openUrl } from "@opencode/util/open"
 import { PromptRefProvider, usePromptRef } from "./context/prompt"
 import { Config, ConfigProvider, useConfig } from "./config"
 import { newSessionLocation } from "./config/new-session-location"
+import type { LocationRef } from "@opencode/client/promise"
 import { UpdateNotificationProvider, useUpdateNotification, type UpdateSource } from "./context/update-notification"
 import { PluginProvider, usePlugin, type PackageSource } from "./plugin/context"
 import { localPluginDirectories } from "./plugin/discovery"
@@ -692,6 +693,54 @@ function App() {
   const args = useArgs()
   const startupText = args.sessionID || args.continue ? args.takePrompt() : undefined
   const startupPrompt = startupText ? { text: startupText, files: [], agents: [], pasted: [] } : undefined
+
+  // Starts a session without asking the server first: the record is admitted
+  // locally and the first prompt creates it. A session the user opens and leaves
+  // without using therefore leaves nothing behind in the database.
+  function startSession(target: LocationRef, id?: string) {
+    const agent = local.agent.current()
+    const model = local.model.current()
+    return data.session.admit({
+      id,
+      location: target,
+      agent: agent?.id,
+      model: model ? { providerID: model.providerID, id: model.modelID } : undefined,
+    })
+  }
+
+  // v2 opens straight into a session view. Startup flags that name a session
+  // (--continue, --session, --fork) keep their own route, and `session.start:
+  // "home"` restores the entry screen.
+  let opened = false
+  createEffect(() => {
+    if (opened) return
+    if (config.data.session.start === "home") return
+    if (args.continue || args.sessionID || args.fork) return
+    if (client.connection.status() !== "connected") return
+    if (route.data.type !== "home") {
+      opened = true
+      return
+    }
+    if (!local.model.ready || !local.model.catalogReady) return
+    if (!local.agent.current() || !local.model.current()) return
+    opened = true
+    const prompt = args.takePrompt()
+    // --session with an ID the server does not know yet names this first session.
+    const admitted = startSession(
+      newSessionLocation(
+        config.data.session.new_location,
+        data.location.default().directory,
+        undefined,
+        location.error?.location,
+      ),
+      args.takeNewSessionID(),
+    )
+    route.navigate({
+      type: "session",
+      sessionID: admitted.id,
+      prompt: prompt ? { text: prompt, files: [], agents: [], pasted: [] } : undefined,
+    })
+  })
   onMount(() => {
     batch(() => {
       if (args.agent) local.agent.set(args.agent)
@@ -813,17 +862,15 @@ function App() {
             route.data.type === "session"
               ? (data.session.get(route.data.sessionID)?.location ?? location.ref)
               : undefined
-          route.navigate({
-            type: "home",
-            location: newSessionLocation(
-              config.data.session.new_location,
-              data.location.default().directory,
-              current,
-              location.error?.location,
-            ),
-          })
+          const target = newSessionLocation(
+            config.data.session.new_location,
+            data.location.default().directory,
+            current,
+            location.error?.location,
+          )
           if (agent) local.agent.set(agent.id)
           if (model) local.model.set(model)
+          route.navigate({ type: "session", sessionID: startSession(target).id })
           dialog.clear()
         },
       },
@@ -839,18 +886,16 @@ function App() {
             route.data.type === "session"
               ? (data.session.get(route.data.sessionID)?.location ?? location.ref)
               : undefined
+          const target = newSessionLocation(
+            config.data.session.new_location,
+            data.location.default().directory,
+            current,
+            location.error?.location,
+          )
           sessionTabs.close()
-          route.navigate({
-            type: "home",
-            location: newSessionLocation(
-              config.data.session.new_location,
-              data.location.default().directory,
-              current,
-              location.error?.location,
-            ),
-          })
           if (agent) local.agent.set(agent.id)
           if (model) local.model.set(model)
+          route.navigate({ type: "session", sessionID: startSession(target).id })
           dialog.clear()
         },
       },

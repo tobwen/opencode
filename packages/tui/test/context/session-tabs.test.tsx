@@ -811,9 +811,15 @@ test("add opens the new session tab in the resolved server launch directory", as
   try {
     await wait(() => setup.tabs.current() === "first" && setup.data.session.get("first") !== undefined)
     setup.tabs.add()
-    expect(setup.route.data).toEqual({ type: "home", location: { directory: launchDirectory } })
-    await wait(() => setup.tabs.newTab())
-    expect(setup.tabs.tabs().map((tab) => tab.sessionID)).toEqual(["first"])
+    // The new tab opens as an admitted session in the resolved directory, not on the home screen.
+    const route = setup.route.data
+    expect(route.type).toBe("session")
+    const added = route.type === "session" ? setup.data.session.get(route.sessionID) : undefined
+    expect(added?.location).toEqual({ directory: launchDirectory })
+    expect(added && setup.data.session.isAdmitted(added.id)).toBe(true)
+    // The admitted session takes the new tab right away, before any prompt creates it.
+    await wait(() => setup.tabs.tabs().some((tab) => tab.sessionID === added?.id))
+    expect(setup.tabs.tabs().map((tab) => tab.sessionID)).toEqual(["first", added!.id])
   } finally {
     await setup.destroy()
   }
@@ -829,7 +835,10 @@ test("add inherits the current session location when configured", async () => {
   try {
     await wait(() => setup.tabs.current() === "first" && setup.data.session.get("first") !== undefined)
     setup.tabs.add()
-    expect(setup.route.data).toEqual({ type: "home", location: { directory: worktree } })
+    const route = setup.route.data
+    expect(route.type).toBe("session")
+    const added = route.type === "session" ? setup.data.session.get(route.sessionID) : undefined
+    expect(added?.location).toEqual({ directory: worktree })
   } finally {
     await setup.destroy()
   }

@@ -194,6 +194,10 @@ export const Info = Schema.Struct({
       new_location: Schema.optional(Schema.Literals(["launch", "inherit"])).annotate({
         description: "Start new sessions in the TUI launch directory or inherit the active session location",
       }),
+      start: Schema.optional(Schema.Literals(["session", "home"])).annotate({
+        description:
+          "Open straight into a new session view, or show the home screen first; the session is only created on the server with its first prompt",
+      }),
       permissions: Schema.optional(Schema.Literals(["prompt", "autoaccept"])).annotate({
         description: "Prompt for permission requests or accept them automatically",
       }),
@@ -294,8 +298,9 @@ export type Resolved = Omit<
     style: "block" | "underline" | "line" | "default"
     blinking: boolean
   }
-  session: Omit<NonNullable<Info["session"]>, "new_location" | "permissions" | "tps"> & {
+  session: Omit<NonNullable<Info["session"]>, "new_location" | "permissions" | "tps" | "start"> & {
     new_location: "launch" | "inherit"
+    start: "session" | "home"
     permissions: "prompt" | "autoaccept"
     tps: boolean
   }
@@ -349,6 +354,7 @@ export function resolve(
     session: {
       ...input.session,
       new_location: input.session?.new_location ?? "launch",
+      start: input.session?.start ?? "session",
       permissions: input.session?.permissions ?? "prompt",
       confirm_tab_close: input.session?.confirm_tab_close ?? true,
       tps: input.session?.tps ?? true,

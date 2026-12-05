@@ -1371,6 +1371,8 @@ test("keeps the prompt display stable while a new location catalog loads", async
   const locationRequested = Promise.withResolvers<void>()
   const modelRequested = Promise.withResolvers<void>()
   await using setup = await createAppFixture({
+    // The /cd flow starts on the home screen, so this test pins the entry screen.
+    config: { animations: false, session: { start: "home" } },
     fetch: async (url) => {
       const requestedDirectory = url.searchParams.get("location[directory]") ?? source
       const location = {

@@ -338,6 +338,18 @@ export function Prompt(props: PromptProps) {
             setPendingDirectory(undefined)
             return
           }
+          if (data.session.isAdmitted(sessionID)) {
+            // The session exists only in this client, so its location is part of the
+            // pending create instead of a server move.
+            const location = await client.api.location.get({ location: { directory } }).catch((error) => {
+              toast.show({ title: "Failed to change directory", message: errorMessage(error), variant: "error" })
+              return undefined
+            })
+            if (!location) return
+            data.session.relocate(sessionID, location)
+            if (sourceProjectID) directoryRecents.touch(sourceProjectID, location.directory)
+            return
+          }
           const error = await client.api.session.move({ sessionID, directory: input }).then(
             () => undefined,
             (error) => error,
@@ -1478,6 +1490,8 @@ export function Prompt(props: PromptProps) {
 
     const target = sessionID
     const prepareAgent = async () => {
+      // A session the client admitted on its own exists server-side only from here on.
+      await data.session.ensure(target)
       if (!session) {
         await data.session.sync(target)
         session = data.session.get(target)
@@ -1522,9 +1536,9 @@ export function Prompt(props: PromptProps) {
     if (currentMode === "shell") {
       move.startSubmit()
       const send = () => client.api.session.shell({ sessionID: target, command: inputText, hidden: entry.shellHidden })
-      void (newSession ? newSession.gate.then(send) : send()).catch((error) =>
-        newSession ? newSession.recover(error) : fail("Failed to run shell command", error),
-      )
+      // A shell command also needs the session to exist server-side.
+      const gate = newSession?.gate ?? data.session.ensure(target)
+      void gate.then(send).catch((error) => (newSession ? newSession.recover(error) : fail("Failed to run shell command", error)))
       setStore("mode", "normal")
     } else if (slashHead && isCommand) {
       const send = async () => {
@@ -1546,6 +1560,13 @@ export function Prompt(props: PromptProps) {
       )
     } else {
       move.startSubmit()
+      // The first prompt of an admitted session creates it on the server; a failure
+      // keeps the session and the text so the next submit retries.
+      if (
+        data.session.isAdmitted(target) &&
+        !(await attempt("Creating a session failed", () => data.session.ensure(target)))
+      )
+        return true
       if (!(await attempt("Failed to prepare session", prepareAgent))) return true
       // Revert must settle before optimistic admission: its committed echo
       // splices every local row at or after the boundary, which would include
