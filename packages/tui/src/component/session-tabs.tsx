@@ -402,13 +402,18 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
             return
           }
           // A session the server no longer has is already gone; close its tab instead of failing.
-          void client.api.session.remove({ sessionID }).catch((error) => {
-            if (isSessionNotFoundError(error)) {
-              props.tabs.close(sessionID)
-              return
-            }
-            toast.error(error)
-          })
+          // Forget it first so the close does not ask again: the removal was the confirmation.
+          const forget = () => {
+            data.session.forget(sessionID)
+            props.tabs.close(sessionID)
+          }
+          void client.api.session
+            .remove({ sessionID })
+            .then(forget)
+            .catch((error) => {
+              if (isSessionNotFoundError(error)) return forget()
+              toast.error(error)
+            })
         }}
       />
     ))
