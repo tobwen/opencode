@@ -11,7 +11,7 @@ import { useRoute } from "./route"
 import { useConfig } from "../config"
 import { useLocation } from "./location"
 import { useStorage } from "./storage"
-import { useTuiPaths } from "./runtime"
+import { useTuiLifecycle, useTuiPaths } from "./runtime"
 import { newSessionLocation } from "../config/new-session-location"
 import { createSessionRetention } from "@opencode/client/solid"
 import { createProgramStatus, type PendingSession } from "./program-status"
@@ -257,15 +257,15 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // Once the session exists, its tab becomes history: clear the draft mark so the
     // next start keeps it.
     createEffect(() => {
-      const draft = state().tabs.filter(
-        (tab) => tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID),
+      const created = new Set(
+        state()
+          .tabs.filter((tab) => tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID))
+          .map((tab) => tab.sessionID),
       )
-      if (draft.length === 0) return
+      if (created.size === 0) return
       update((state) => {
         state.tabs = state.tabs.map((tab) =>
-          tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID)
-            ? { sessionID: tab.sessionID, title: tab.title }
-            : tab,
+          created.has(tab.sessionID) ? { sessionID: tab.sessionID, title: tab.title } : tab,
         )
       })
     })
@@ -275,14 +275,17 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     const acknowledged = new Map<string, number>()
     const [viewRetry, setViewRetry] = createSignal(0)
     // An unused session is not a session: drop its tab from storage on exit so the
-    // next start does not restore a tab that has no server row.
-    onCleanup(() => {
-      const unused = data.session.admitted()
-      if (unused.length === 0) return
-      update((draft) => {
-        draft.tabs = draft.tabs.filter((tab) => !unused.includes(tab.sessionID))
-      })
-    })
+    // next start does not restore a tab that has no server row. The finalizer is
+    // awaited on shutdown, so the write lands instead of racing the process exit.
+    onCleanup(
+      useTuiLifecycle().add(async () => {
+        const unused = data.session.admitted()
+        if (unused.length === 0) return
+        await update((draft) => {
+          draft.tabs = draft.tabs.filter((tab) => !unused.includes(tab.sessionID))
+        })
+      }),
+    )
     let viewRetryTimer: ReturnType<typeof setTimeout> | undefined
     let viewRetryAttempt = 0
     onCleanup(() => clearTimeout(viewRetryTimer))
@@ -506,7 +509,6 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         if (!enabled()) return
         const target = sessionID ? root(sessionID) : current()
         // A session that was never created leaves no trace when its tab closes.
-        const unused = target !== undefined && data.session.isAdmitted(target)
         if (target) data.session.abandon(target)
         if (!target) {
           const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
@@ -519,14 +521,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
           const index = state().tabs.findIndex((tab) => tab.sessionID === target)
           const tab = state().tabs[index]
           // A deleted session stays gone; offering it in recently closed would reopen a dead tab.
-          if (tab && data.session.get(target)) setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
+          if (tab && !data.session.missing(target)) setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
           remove(target, true)
         }
         // Every close path lands here, so the confirmation is asked once instead of per caller.
         // perform is handed over so the confirmed close cannot re-enter this branch. There is
         // nothing to confirm for a tab whose session was never created or is already deleted.
         const confirm = closeConfirmer()
-        if (!unused && data.session.get(target) && config.session.confirm_tab_close && confirm) {
+        if (data.session.get(target) && config.session.confirm_tab_close && confirm) {
           confirm(target, perform)
           return
         }

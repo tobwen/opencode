@@ -537,6 +537,12 @@ export function createData(config: CreateDataInput) {
     }
   >()
 
+  // Reactive mirror of the admission set. Callers such as the tab strip ask
+  // isAdmitted() to decide whether a session still needs its create request, and a
+  // plain Map read would never re-run their effect once the create settles.
+  const [admittedIDs, setAdmittedIDs] = createSignal<readonly string[]>([])
+  const publishAdmitted = () => setAdmittedIDs([...pendingCreates.keys()])
+
   // Per-session send chain: prompts, compactions and the requests a caller
   // puts in it with `sequence` must reach the server in submission order.
   // Each waits for the previous POST to settle, so one failure does not block
@@ -584,6 +590,7 @@ export function createData(config: CreateDataInput) {
         pendingCreates.delete(sessionID)
         sessionOutbox.delete(sessionID)
         result.session.remember(info)
+        publishAdmitted()
         return info
       })
       .catch((error: unknown) => {
@@ -849,6 +856,8 @@ export function createData(config: CreateDataInput) {
 
   function markDeleted(sessionID: string) {
     if (sessionOutbox.has(sessionID)) return
+    // A forgotten session must not stay "admitted": that flag skips every sync.
+    pendingCreates.delete(sessionID)
     batch(() => {
       deletedAt.delete(sessionID)
       deletedAt.set(sessionID, ++deletionEpoch)
@@ -862,6 +871,7 @@ export function createData(config: CreateDataInput) {
       setStore("session", "missing", sessionID, true)
       removeSession(sessionID)
     })
+    publishAdmitted()
   }
 
   function evictMissing(error: unknown): never {
@@ -2010,6 +2020,7 @@ export function createData(config: CreateDataInput) {
         clearDeleted(id)
         sessionOutbox.add(id)
         pendingCreates.set(id, { payload: { ...payload, projectID }, location })
+        publishAdmitted()
         result.session.remember({
           id,
           projectID: projectID ?? store.location[locationKey(location)]?.info?.project.id ?? "",
@@ -2044,22 +2055,24 @@ export function createData(config: CreateDataInput) {
         if (info) result.session.remember({ ...info, location })
         return true
       },
-      /** Whether the session exists only in this client. */
+      /** Whether the session exists only in this client. Reactive when read in a Solid computation. */
       isAdmitted(sessionID: string) {
-        return pendingCreates.has(sessionID)
+        return admittedIDs().includes(sessionID)
       },
       /**
-       * Records a model change for a session. While the session is only admitted the
-       * pending create carries the model, so the server never sees a stale one; a
-       * created session keeps the change local and the caller commits it.
-       * Returns true when the session still has no server row.
+       * Records a model change for a session without asking the server. While the
+       * session is only admitted the pending create carries the model, so the server
+       * never sees a stale one; a created session keeps the change local and the
+       * caller commits it.
+       * Returns true when the pending create will still send this model. A create
+       * already on its way cannot: the caller has to commit once it settles.
        */
-      setModel(sessionID: string, model: ModelRef) {
+      recordModel(sessionID: string, model: ModelRef) {
         const entry = pendingCreates.get(sessionID)
-        if (entry) entry.payload.model = model
+        if (entry && entry.request === undefined) entry.payload.model = model
         const info = store.session.info[sessionID]
         if (info) result.session.remember({ ...info, model })
-        return entry !== undefined
+        return entry !== undefined && entry.request === undefined
       },
       /** IDs of the sessions that exist only in this client, oldest first. */
       admitted() {
@@ -2073,6 +2086,7 @@ export function createData(config: CreateDataInput) {
         pendingCreates.delete(sessionID)
         sessionOutbox.delete(sessionID)
         removeSession(sessionID)
+        publishAdmitted()
         return true
       },
       // Optimistic session creation: admit a local record under a

@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import {
   TuiAppProvider,
+  TuiLifecycleProvider,
   TuiPathsProvider,
   TuiStartupProvider,
   TuiTerminalEnvironmentProvider,
@@ -47,7 +48,10 @@ export function TestTuiContexts(
         <TuiAppProvider value={{ name: "test", version: "test", channel: "test" }}>
           <TuiTerminalEnvironmentProvider value={{ platform: "linux" }}>
             <TuiStartupProvider value={{ skipInitialLoading: false }}>
-              <ClipboardProvider value={props.clipboard ?? clipboard}>{props.children}</ClipboardProvider>
+              {/* Tests that render the tab strip need a lifecycle to register exit work. */}
+              <TuiLifecycleProvider value={{ add: () => () => {} }}>
+                <ClipboardProvider value={props.clipboard ?? clipboard}>{props.children}</ClipboardProvider>
+              </TuiLifecycleProvider>
             </TuiStartupProvider>
           </TuiTerminalEnvironmentProvider>
         </TuiAppProvider>

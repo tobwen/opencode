@@ -844,10 +844,29 @@ test("a model change on an unused session travels with its create request", asyn
 
     // No server row yet: the change is kept for the create, so the session never
     // reaches the server with the model it had before the switch.
-    expect(setup.data.session.setModel(added!.id, { providerID: "demo", id: "model-b" })).toBe(true)
+    expect(setup.data.session.recordModel(added!.id, { providerID: "demo", id: "model-b" })).toBe(true)
     await setup.data.session.ensure(added!.id)
     await wait(() => setup.created.some((item) => item.id === added!.id))
     expect(setup.created.find((item) => item.id === added!.id)?.model).toEqual({ providerID: "demo", id: "model-b" })
+  } finally {
+    await setup.destroy()
+  }
+})
+
+test("a draft tab becomes history once its session exists", async () => {
+  const setup = await renderSessionTabs("first")
+
+  try {
+    await wait(() => setup.tabs.current() === "first" && setup.data.session.get("first") !== undefined)
+    setup.tabs.add()
+    const route = setup.route.data
+    const added = route.type === "session" ? setup.data.session.get(route.sessionID) : undefined
+    expect(added).toBeDefined()
+    // Until the create settles, the tab is a draft and would be dropped on a restart.
+    await wait(() => setup.tabs.tabs().some((tab) => tab.sessionID === added!.id && tab.ephemeral === true))
+    await setup.data.session.ensure(added!.id)
+    // Now the session exists, so the tab keeps its place in the next start.
+    await wait(() => setup.tabs.tabs().some((tab) => tab.sessionID === added!.id && tab.ephemeral !== true))
   } finally {
     await setup.destroy()
   }
