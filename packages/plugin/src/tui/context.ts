@@ -544,7 +544,8 @@ export interface UI {
     /**
      * Switches the active session to another model now. A session that has no server row
      * yet carries the model into its create request, so this works before the first
-     * prompt. Returns false when no session is active.
+     * prompt. Returns false when no session is active or the model is not available;
+     * rejects when the server refuses the switch.
      */
     set(model: { readonly providerID: string; readonly modelID: string; readonly variant?: string }): Promise<boolean>
     readonly variant: {

@@ -128,6 +128,8 @@ test("removing an unused session asks once and never for the close", async () =>
   await setup.renderOnce()
 
   const after = setup.captureCharFrame()
+  // Removing the last tab returns to the home screen, so this proves the app rendered.
+  expect(after).toContain("Ask anything")
   // The removal is the confirmation; a second "Close tab" dialog must not appear,
   // so the tab is gone right away instead of waiting for another answer.
   expect(after).not.toContain("Close tab")
@@ -137,6 +139,29 @@ test("removing an unused session asks once and never for the close", async () =>
 })
 
 const tabsFile = (state: string) => path.join(state, "test", "tui", "tabs.json")
+
+test("an unused session's tab is dropped when the TUI exits", async () => {
+  const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
+  const run = await launch({ state, tabs: true })
+  const setup = run.setup
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("+ "), { maxPasses: 200 })
+
+  const rail = setup.captureCharFrame().split("\n")
+  const row = rail.findIndex((line) => line.trim().startsWith("+ "))
+  await setup.mockMouse.click((rail[row] ?? "").indexOf("+"), row)
+  await setup.waitForFrame((frame) => frame.includes("New session - "), { maxPasses: 200 })
+
+  const before = await Bun.file(tabsFile(state)).text()
+  const draft = JSON.parse(before) as { cwd: Record<string, { tabs: { sessionID: string }[] }> }
+  const sessionID = Object.values(draft.cwd).flatMap((scope) => scope.tabs)[0]?.sessionID
+  expect(sessionID).toBeDefined()
+
+  // Shutdown awaits the exit work, so the file is final when the fixture is disposed.
+  await setup[Symbol.asyncDispose]()
+  const after = await Bun.file(tabsFile(state)).text()
+  expect(after).not.toContain(sessionID!)
+})
 
 // The tab store keeps its state per scope; the fixture resolves the global one.
 function seedTabs(state: string, tabs: object[]) {
@@ -153,6 +178,8 @@ test("a restored tab for a session that never existed closes without an error", 
   await setup.ready
   await Bun.sleep(1200)
   const frame = setup.captureCharFrame()
+  // The app rendered the strip, so the missing error is not just a blank screen.
+  expect(frame).toContain("+ ")
   expect(frame).not.toContain("Session not found")
   expect(frame).not.toContain("Close tab")
 })

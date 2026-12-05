@@ -384,21 +384,35 @@ export function createPluginContext(input: {
         async set(model) {
           const sessionID = activeSession()
           if (!sessionID) return false
-          // The composer selection follows first: the footer and the create payload must agree.
+          const previous = host.local.model.selection()
           host.local.model.set({ providerID: model.providerID, modelID: model.modelID })
+          // `local.model.set` ignores a model the catalog does not offer; recording it
+          // anyway would send the create request a model the session cannot run.
+          const selected = host.local.model.selection()
+          if (selected?.providerID !== model.providerID || selected.modelID !== model.modelID) return false
           host.local.model.variant.set(model.variant)
           const selection = { providerID: model.providerID, id: model.modelID, variant: model.variant }
-          // An admitted session has no row yet; its create request carries the model.
-          if (host.data.session.setModel(sessionID, selection)) return true
+          // An admitted session has no row yet: its create request carries the model.
+          // A create already in flight cannot take it, so commit once that settled.
+          if (host.data.session.recordModel(sessionID, selection)) return true
+          if (host.data.session.isAdmitted(sessionID)) {
+            await host.data.session.ensure(sessionID)
+          }
+          // Throws on a server failure so the caller reports the real cause instead of
+          // repeating the request. The composer must not keep a model the session refused.
           try {
             await host.client.api.session.switchModel({
               sessionID,
               model: { ...selection, variant: model.variant ?? "default" },
             })
-            return true
-          } catch {
-            return false
+          } catch (error) {
+            if (previous) {
+              host.local.model.set({ providerID: previous.providerID, modelID: previous.modelID })
+              host.local.model.variant.set(previous.variant)
+            }
+            throw error
           }
+          return true
         },
         variant: {
           list: () => host.local.model.variant.list(),
