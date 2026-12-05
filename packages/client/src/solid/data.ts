@@ -2048,6 +2048,19 @@ export function createData(config: CreateDataInput) {
       isAdmitted(sessionID: string) {
         return pendingCreates.has(sessionID)
       },
+      /**
+       * Records a model change for a session. While the session is only admitted the
+       * pending create carries the model, so the server never sees a stale one; a
+       * created session keeps the change local and the caller commits it.
+       * Returns true when the session still has no server row.
+       */
+      setModel(sessionID: string, model: ModelRef) {
+        const entry = pendingCreates.get(sessionID)
+        if (entry) entry.payload.model = model
+        const info = store.session.info[sessionID]
+        if (info) result.session.remember({ ...info, model })
+        return entry !== undefined
+      },
       /** IDs of the sessions that exist only in this client, oldest first. */
       admitted() {
         return [...pendingCreates.keys()]

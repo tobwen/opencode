@@ -381,6 +381,25 @@ export function createPluginContext(input: {
           if (!selection) return
           return { providerID: selection.providerID, modelID: selection.modelID, variant: selection.variant }
         },
+        async set(model) {
+          const sessionID = activeSession()
+          if (!sessionID) return false
+          // The composer selection follows first: the footer and the create payload must agree.
+          host.local.model.set({ providerID: model.providerID, modelID: model.modelID })
+          host.local.model.variant.set(model.variant)
+          const selection = { providerID: model.providerID, id: model.modelID, variant: model.variant }
+          // An admitted session has no row yet; its create request carries the model.
+          if (host.data.session.setModel(sessionID, selection)) return true
+          try {
+            await host.client.api.session.switchModel({
+              sessionID,
+              model: { ...selection, variant: model.variant ?? "default" },
+            })
+            return true
+          } catch {
+            return false
+          }
+        },
         variant: {
           list: () => host.local.model.variant.list(),
           set(variant) {
