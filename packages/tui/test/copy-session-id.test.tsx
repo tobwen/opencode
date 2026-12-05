@@ -41,7 +41,11 @@ test.each(["success", "failure", "home"])("Copy session ID from Ctrl+P (%s)", as
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: {
-        get: async () => ({ animations: false, terminal: { copy: "both" as const } }),
+        get: async () => ({
+          animations: false,
+          terminal: { copy: "both" as const },
+          session: { start: "home" },
+        }),
         update: async () => ({}),
       },
       packages: { prepare: async () => ({ directory: "" }) },

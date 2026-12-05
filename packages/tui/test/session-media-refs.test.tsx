@@ -438,6 +438,9 @@ async function leaveAndReturn(app: App) {
   await app.mockInput.typeText("/sessions")
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("Sessions") && frame.includes("Media refs"))
+  // The list also holds the unused new session, so pick this one by name.
+  await app.mockInput.typeText("Media refs")
+  await app.waitForFrame((frame) => frame.includes("Media refs"))
   app.mockInput.pressEnter()
   await waitForHighlightedFrame(app, (frame) => frame.includes("Looked at it"))
 }

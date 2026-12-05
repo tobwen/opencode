@@ -12,7 +12,7 @@ export type { FormWithLocation } from "@opencode/client/solid"
 
 export const { use: useData, provider: DataProvider, context: DataContext } = createSimpleContext({
   name: "Data",
-  init: (props: { directory: string }) => {
+  init: (props: { directory: string; startupSession?: string }) => {
     const client = useClient()
     const transcriptMedia = useTranscriptMedia()
     const data = createData({
@@ -36,6 +36,11 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
       ),
     )
     data satisfies Plugin.Context["data"]
+    // Admit the startup session before any child renders, so the session view's
+    // first reads find a local record instead of asking the server for a session
+    // that does not exist yet.
+    if (props.startupSession && !data.session.get(props.startupSession))
+      data.session.admit({ id: props.startupSession })
     const [generatingTitles, setGeneratingTitles] = createStore<Record<string, boolean | undefined>>({})
     return {
       ...data,
