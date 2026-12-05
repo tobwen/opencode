@@ -751,6 +751,10 @@ function App() {
           })
         local.model.set({ providerID, modelID }, { recent: true })
       }
+      // A named session the server does not have is created with the first prompt,
+      // but the user should know the id was not found.
+      if (args.sessionMissing && args.newSessionID)
+        toast.show({ variant: "error", message: `Session not found: ${args.newSessionID}`, duration: 5000 })
     })
   })
 

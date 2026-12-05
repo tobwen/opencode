@@ -129,6 +129,7 @@ export default Runtime.handler(Commands, (input) =>
         continue: input.continue,
         sessionID: sessionExists ? session : undefined,
         newSessionID: sessionExists ? undefined : session,
+        sessionMissing: session !== undefined && !sessionExists,
         prompt: Option.getOrUndefined(input.prompt),
         auto: input.auto || input.yolo || input.dangerouslySkipPermissions,
       },

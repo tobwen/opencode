@@ -7,7 +7,10 @@ export interface Args {
   prompt?: string
   continue?: boolean
   sessionID?: string
+  /** The ID of a session the server does not have; the first prompt creates it. */
   newSessionID?: string
+  /** Set when --session named a session the server does not have. */
+  sessionMissing?: boolean
   fork?: boolean
   auto?: boolean
 }
