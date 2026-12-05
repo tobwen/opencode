@@ -26,7 +26,7 @@ function sessionInfo(record: SessionInput) {
 
 // Every session-scoped endpoint a session view or the tab prefetch may call. A
 // session that exists only in this client must never reach any of them.
-async function launch(options: { state?: string; tabs?: boolean } = {}) {
+async function launch(options: { state?: string; tabs?: boolean; args?: Record<string, unknown> } = {}) {
   const missing: string[] = []
   const created: SessionInput[] = []
   const setup = await createAppFixture({
@@ -34,6 +34,7 @@ async function launch(options: { state?: string; tabs?: boolean } = {}) {
     height: 40,
     environment: { PATH: "/usr/bin" },
     ...(options.state ? { state: options.state } : {}),
+    ...(options.args ? { args: options.args } : {}),
     config: {
       animations: false,
       session: { start: "session", confirm_tab_close: true },
@@ -169,19 +170,30 @@ function seedTabs(state: string, tabs: object[]) {
   writeFileSync(tabsFile(state), JSON.stringify({ global: { tabs, unread: {} }, cwd: {} }))
 }
 
-test("a restored tab for a session that never existed closes without an error", async () => {
+test("opening a session the server does not have reports it", async () => {
   const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
-  // A previous run left a tab for a session that was never created.
-  seedTabs(state, [{ sessionID: "ses_never_created" }])
-  const run = await launch({ state, tabs: true })
+  // Opening a session id that has no row (a stale tab, a deleted session) is a real miss.
+  const run = await launch({ state, tabs: true, args: { sessionID: "ses_never_created" } })
   await using setup = run.setup
   await setup.ready
-  await Bun.sleep(1200)
-  const frame = setup.captureCharFrame()
-  // The app rendered the strip, so the missing error is not just a blank screen.
-  expect(frame).toContain("+ ")
-  expect(frame).not.toContain("Session not found")
+  const frame = await setup.waitForFrame((frame) => frame.includes("Session not found: ses_never_created"), {
+    maxPasses: 200,
+  })
+  expect(frame).toContain("Session not found: ses_never_created")
   expect(frame).not.toContain("Close tab")
+})
+
+test("a named session the server does not have still reports it at startup", async () => {
+  const state = path.join(os.tmpdir(), `opencode-tabs-${crypto.randomUUID()}`)
+  const run = await launch({ state, tabs: true, args: { newSessionID: "ses_missing_id", sessionMissing: true } })
+  await using setup = run.setup
+  await setup.ready
+  const frame = await setup.waitForFrame((frame) => frame.includes("Session not found: ses_missing_id"), {
+    maxPasses: 200,
+  })
+  expect(frame).toContain("Session not found: ses_missing_id")
+  // The id is reused for the session the first prompt creates, so nothing is created now.
+  expect(run.created).toEqual([])
 })
 
 test("a tab left over from an unused session is dropped before it renders", async () => {
