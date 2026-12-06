@@ -86,6 +86,7 @@ import { usePromptRef } from "../../context/prompt"
 import { usePromptRestore } from "../../prompt/restore"
 import { appendToSessionPrompt, clearRestoredSessionPrompt, saveDraft } from "../../component/prompt/draft-stash"
 import { createPendingEdit } from "../../prompt/pending-edit"
+import { promptMediaDirectory } from "../../prompt/history"
 import type { ProjectedPrompt } from "../../prompt/codec"
 import { deduplicateVisibleImages } from "../../prompt/attachment"
 import { useEpilogue } from "../../context/epilogue"
@@ -471,6 +472,7 @@ export function Session(props: {
     // The inbox payload carries the same fields as a projected prompt, only typed loosely at this boundary.
     restorePrompt: (payload) => restorePrompt(payload as unknown as ProjectedPrompt),
     localServer: () => terminalEnvironment.localServer === true,
+    mediaDirectory: () => promptMediaDirectory(paths.state),
   })
   // The prompt being edited left the queue (delivered, deleted, steered elsewhere): the edit ends and the typed
   // text stays in the composer.

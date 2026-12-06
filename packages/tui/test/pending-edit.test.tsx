@@ -56,6 +56,8 @@ function harness(
     pending: () => items,
     restorePrompt: async (payload) => info(payload.text),
     localServer: () => false,
+    // No TUI media copies in the test, so every kept file is a source for the server.
+    mediaDirectory: () => "",
   })
   return {
     pendingEdit,
