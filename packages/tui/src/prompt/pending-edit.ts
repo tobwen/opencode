@@ -77,6 +77,8 @@ export type PendingEditSession = {
   pending(): Array<{ id: string; delivery: PendingEditDelivery; payload: PendingEditPayload }>
   restorePrompt(payload: PendingEditPayload): Promise<PromptInfo>
   localServer(): boolean
+  /** Where the TUI keeps its own media copies; those are not sources for the server. */
+  mediaDirectory(): string
 }
 
 type Editing = {
@@ -178,7 +180,7 @@ export function createPendingEdit(input: PendingEditSession) {
       id: SessionMessage.ID.create(),
       sessionID: input.sessionID(),
       text,
-      files: promptFilesForServer(content.files, input.localServer()),
+      files: promptFilesForServer(content.files, input.localServer(), input.mediaDirectory()),
       agents: content.agents?.length ? content.agents : undefined,
       skills: content.skills?.length
         ? content.skills.map((skill) => ({ id: skill.id, mention: skill.mention }))
