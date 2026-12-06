@@ -462,6 +462,8 @@ export function RunFooterView(props: RunFooterViewProps) {
           })),
         restorePrompt: (payload) => props.onPendingEdit!.restore(payload),
         localServer: () => false,
+        // The mini footer never holds TUI media copies: every file it shows is a source for the server.
+        mediaDirectory: () => "",
       })
     : undefined
   // Reverts only block an edit; the flag is fetched once per edit start, not per keystroke.
