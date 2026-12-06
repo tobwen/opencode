@@ -2838,7 +2838,14 @@ function UserMessage(props: { message: SessionMessageUser }) {
   const mode = themes.mode
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => local.agent.color(data.session.get(ctx.sessionID)?.agent ?? "build"))
+  // Pending means submitted and not yet taken by the server. The row already draws at submit time, so a greyed
+  // background is the only cue that separates "submitted" from "processed" without waiting for a round trip.
+  // decrease() only shifts colors from the theme's own hue scale and returns the input unchanged for others, so
+  // a theme whose raised base is not a hue step keeps the plain surface.
   const delivery = createMemo(() => ctx.pendingDelivery(props.message.id))
+  const background = createMemo(() =>
+    delivery() ? theme.decrease(theme.background.raised.base) : theme.background.raised.base,
+  )
   const dialog = useDialog()
   const renderer = useRenderer()
 
@@ -2852,7 +2859,7 @@ function UserMessage(props: { message: SessionMessageUser }) {
         border={["left"]}
         borderColor={delivery() ? theme.border.base : color()}
         customBorderChars={SplitBorder.customBorderChars}
-        backgroundColor={theme.background.raised.base}
+        backgroundColor={background()}
       >
         <Show when={richMedia()} fallback={<SessionImages images={images()} paddingLeft={2} />}>
           <SessionMedia match={inPart(props.message.id, "file")} paddingLeft={2} />
@@ -2905,7 +2912,7 @@ function UserMessage(props: { message: SessionMessageUser }) {
           paddingBottom={1}
           paddingLeft={2}
           paddingRight={2}
-          backgroundColor={hover() ? theme.decrease(theme.background.raised.base) : theme.background.raised.base}
+          backgroundColor={hover() ? theme.decrease(background()) : background()}
           flexShrink={0}
         >
           <FindText
