@@ -11,6 +11,9 @@ function pluginModel(local: ReturnType<typeof usePluginHost>["local"]) {
     shortcuts: {},
     keymapState: {},
     sessionTabs: {},
+    // The host context reads these while building; without them the test host shape is incomplete.
+    paths: { home: "/home/test", state: "/state/test" },
+    route: { data: { type: "home" } },
     local,
   } as unknown as ReturnType<typeof usePluginHost>
   const registry: Registry = { has: () => false, set() {}, remove() {}, active: () => true }
