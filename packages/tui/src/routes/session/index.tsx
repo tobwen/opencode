@@ -86,6 +86,7 @@ import { usePromptRef } from "../../context/prompt"
 import { usePromptRestore } from "../../prompt/restore"
 import { appendToSessionPrompt, clearRestoredSessionPrompt, saveDraft } from "../../component/prompt/draft-stash"
 import { createPendingEdit } from "../../prompt/pending-edit"
+import { promptInFlight } from "./prompt-in-flight"
 import { promptMediaDirectory } from "../../prompt/history"
 import type { ProjectedPrompt } from "../../prompt/codec"
 import { deduplicateVisibleImages } from "../../prompt/attachment"
@@ -2838,13 +2839,18 @@ function UserMessage(props: { message: SessionMessageUser }) {
   const mode = themes.mode
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => local.agent.color(data.session.get(ctx.sessionID)?.agent ?? "build"))
-  // Pending means submitted and not yet taken by the server. The row already draws at submit time, so a greyed
-  // background is the only cue that separates "submitted" from "processed" without waiting for a round trip.
-  // decrease() only shifts colors from the theme's own hue scale and returns the input unchanged for others, so
-  // a theme whose raised base is not a hue step keeps the plain surface.
+  // The row is drawn at submit time, so a greyed surface is what separates "submitted" from "answered".
   const delivery = createMemo(() => ctx.pendingDelivery(props.message.id))
+  const inFlight = createMemo(() =>
+    promptInFlight({
+      pending: delivery() !== undefined,
+      running: data.session.status(ctx.sessionID) === "running",
+      promptCreated: props.message.time.created,
+      step: data.session.message.list(ctx.sessionID).findLast((message) => message.type === "assistant")?.time,
+    }),
+  )
   const background = createMemo(() =>
-    delivery() ? theme.decrease(theme.background.raised.base) : theme.background.raised.base,
+    inFlight() ? theme.decrease(theme.background.raised.base) : theme.background.raised.base,
   )
   const dialog = useDialog()
   const renderer = useRenderer()
@@ -2857,7 +2863,7 @@ function UserMessage(props: { message: SessionMessageUser }) {
     <Show when={props.message.text.trim() || files().length || skills().length}>
       <box
         border={["left"]}
-        borderColor={delivery() ? theme.border.base : color()}
+        borderColor={inFlight() ? theme.border.base : color()}
         customBorderChars={SplitBorder.customBorderChars}
         backgroundColor={background()}
       >
