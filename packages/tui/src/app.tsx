@@ -798,8 +798,16 @@ function App() {
       .then((response) => {
         if (disposed) return
         const match = response.data[0]?.id
+        // A new directory has nothing to continue, so open a fresh session there instead of the home screen.
+        // --fork still needs a session to fork, so it keeps reporting the failure.
         if (!match) {
-          finishStartup()
+          if (args.fork) {
+            toast.show({ variant: "error", message: "No session to fork in this directory" })
+            finishStartup()
+            return
+          }
+          const started = startSession(location)
+          finishStartup(started.id)
           return
         }
         if (!args.fork) {
