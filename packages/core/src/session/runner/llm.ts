@@ -244,7 +244,13 @@ const layer = Layer.effect(
                   const promoted = yield* inbox.promote(sessionID, scope)
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
-                  if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
+                  // A failed title attempt is retried once per turn: the session stays untitled either way, but
+                  // without this a single provider error would leave it without a name for good.
+                  if (
+                    promoted > 0 &&
+                    !selected.session.parentID &&
+                    (SessionTitle.isUntitled(selected.session) || SessionTitle.failedFor(sessionID))
+                  )
                     yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
                       onlyIfMissing: true,
                     })

@@ -1070,6 +1070,23 @@ describe("SessionRunnerLLM", () => {
     yield* Fiber.interrupt(fiber)
   })
 
+  scenario("retries a failed title attempt on the next turn", function* (s) {
+    yield* prepareTitleGeneration
+    yield* s.admit("Name this session")
+    yield* s.llm.push(Stream.fail(invalidRequest()), TestLLM.text("Assistant response", "text-response"))
+
+    yield* s.resume
+
+    expect((yield* s.session.get(sessionID)).title).toBeUndefined()
+
+    yield* s.admit("A second turn")
+    yield* s.llm.push(TestLLM.text("Generated title", "text-title"), TestLLM.text("Second response", "text-second"))
+
+    yield* s.resume
+
+    expect((yield* s.session.get(sessionID)).title).toBe("Generated title")
+  })
+
   scenario("does not automatically replace an existing session title", function* (s) {
     yield* prepareTitleGeneration
     yield* s.session.rename({ sessionID, title: "Manual title" })
