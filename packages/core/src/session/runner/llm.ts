@@ -260,7 +260,13 @@ const layer = Layer.effect(
                   if (promoted === undefined) return undefined
                   // Resolves the primary model first, so an unavailable model fails before any title request.
                   const loaded = yield* loadContext(selected)
-                  if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
+                  // A failed title attempt is retried once per turn: the session stays untitled either way, but
+                  // without this a single provider error would leave it without a name for good.
+                  if (
+                    promoted > 0 &&
+                    !selected.session.parentID &&
+                    (SessionTitle.isUntitled(selected.session) || SessionTitle.failedFor(sessionID))
+                  )
                     yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
                       onlyIfMissing: true,
                     })

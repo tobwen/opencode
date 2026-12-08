@@ -24,6 +24,17 @@ const MAX_FIRST_MESSAGE_LENGTH = 2_000
 // The title moved on while the model was naming it; the newer title wins.
 class TitleChanged extends Data.TaggedError("SessionTitle.TitleChanged") {}
 
+/**
+ * Sessions whose last attempt failed before a title was set. The runner starts another attempt on the next turn
+ * while the session has no title; without this one provider error would leave it without a name for good.
+ * In memory on purpose: a restart drops the retry, as it drops every pause, so a provider that is down cannot keep
+ * scheduling work forever.
+ */
+const failed = new Set<SessionSchema.ID>()
+
+/** Whether the last attempt for this session failed, so the next turn should try again. */
+export const failedFor = (sessionID: SessionSchema.ID) => failed.has(sessionID)
+
 export interface Interface {
   /** Generates an initial title or regenerates one from bounded conversation history. */
   readonly generate: (sessionID: SessionSchema.ID) => Effect.Effect<void>
@@ -178,7 +189,11 @@ export const layer = Layer.effect(
         (selection.primary && !isDeepStrictEqual(selection.selected.ref, selection.primary.ref)
           ? yield* attempt({ session, agent: selection.agent, text, model: selection.primary })
           : undefined)
-      if (!title) return
+      if (!title) {
+        failed.add(sessionID)
+        return
+      }
+      failed.delete(sessionID)
       const expectedSequence = (yield* Bus.latestSequence(db, sessionID)) + 1
       const current = yield* store.get(sessionID)
       if (!current || watch.renamed || current.title !== session.title || current.title === truncate(title)) return
