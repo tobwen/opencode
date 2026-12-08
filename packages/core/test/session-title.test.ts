@@ -712,6 +712,7 @@ it.effect("retries after a failed title request", () =>
     const store = yield* SessionStore.Service
     expect(requests).toHaveLength(2)
     expect((yield* store.get(sessionID))?.title).toBe("Generated Title")
+    expect(SessionTitle.failedFor(sessionID)).toBe(false)
   }),
 )
 
@@ -792,5 +793,30 @@ it.effect("preserves a same-text manual rename completed while regeneration is i
     const store = yield* SessionStore.Service
     expect(requests).toHaveLength(1)
     expect((yield* store.get(sessionID))?.title).toBe("Same title")
+  }),
+)
+
+it.effect("retries a failed title attempt on the next turn", () =>
+  Effect.gen(function* () {
+    titleStream = () =>
+      requests.length === 1 ? Stream.fail(providerRejected({ message: "Provider unavailable" })) : successfulTitle()
+    yield* enableTitleAgent
+    const sessionID = Session.ID.make("ses_title_retry_next_turn")
+    yield* insertSession(sessionID)
+    yield* prompt(sessionID, "Name me on the second attempt")
+
+    const title = yield* SessionTitle.Service
+    const store = yield* SessionStore.Service
+    yield* title.generate(sessionID)
+
+    expect(requests).toHaveLength(1)
+    expect((yield* store.get(sessionID))?.title).toBeUndefined()
+    expect(SessionTitle.failedFor(sessionID)).toBe(true)
+
+    yield* title.generate(sessionID)
+
+    expect(requests).toHaveLength(2)
+    expect((yield* store.get(sessionID))?.title).toBe("Generated Title")
+    expect(SessionTitle.failedFor(sessionID)).toBe(false)
   }),
 )
