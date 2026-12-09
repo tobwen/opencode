@@ -277,8 +277,40 @@ const emptyInputJsonSchema = (schema: Schema.Top): JsonSchema.JsonSchema | undef
 const annotationKeywords = new Set(["title", "description", "default", "examples", "readOnly", "writeOnly"])
 
 const outputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema => {
-  if (isStandardSchema(schema)) return cached(outputJsonSchemas, schema, () => standardJsonSchema(schema, "output"))
-  return Schema.isSchema(schema) ? cached(outputJsonSchemas, schema, () => toJsonSchema(schema)) : schema
+  if (isStandardSchema(schema))
+    return cached(outputJsonSchemas, schema, () => unionFree(standardJsonSchema(schema, "output"), undefined))
+  if (!Schema.isSchema(schema)) return schema
+  return cached(outputJsonSchemas, schema, () => {
+    // Effect keeps the union's variants in `definitions`, beside the schema rather than inside it, so read them
+    // from the document instead of the converted schema.
+    const document = Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" })
+    return unionFree(toJsonSchema(schema), document.definitions)
+  })
+}
+
+// A union of shapes cannot be described by one `type`, so Effect emits `anyOf` and some gateways reject the whole
+// request over it ("input/8/output: must be string; must be array; must match a schema in anyOf"). The schema only
+// documents the result for the model, so naming the possible types says as much without breaking those gateways.
+const unionFree = (schema: JsonSchema.JsonSchema, definitions: unknown): JsonSchema.JsonSchema => {
+  const variants = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : undefined
+  if (variants === undefined) return schema
+  const types = variants.flatMap((variant) => {
+    const resolved =
+      isRecord(variant) && typeof variant.$ref === "string" ? resolveLocalRef(definitions, variant.$ref) : variant
+    return isRecord(resolved) && typeof resolved.type === "string" ? [resolved.type] : []
+  })
+  const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = schema
+  const unique = Array.from(new Set(types))
+  return {
+    ...rest,
+    ...(unique.length === 0 ? {} : { type: unique.length === 1 ? unique[0] : unique }),
+  }
+}
+
+const resolveLocalRef = (definitions: unknown, ref: string): unknown => {
+  if (!ref.startsWith("#/$defs/")) return undefined
+  const name = ref.slice("#/$defs/".length).replace(/~1/g, "/").replace(/~0/g, "~")
+  return isRecord(definitions) ? definitions[name] : undefined
 }
 
 const standardJsonSchema = (schema: StandardSchemaV1<any, any>, io: "input" | "output"): JsonSchema.JsonSchema => {
