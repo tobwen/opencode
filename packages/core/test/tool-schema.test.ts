@@ -551,3 +551,23 @@ test("missing external input schemas fall back to an empty schema", () => {
     inputSchema: {},
   })
 })
+
+// Gateways reject a tool schema whose output is a union ("must be string; must be array; must match a schema in anyOf").
+test("an output union reaches the provider as one documented type", () => {
+  const output = Schema.Union([
+    Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+    Schema.Struct({ type: Schema.Literal("media"), uri: Schema.String }),
+  ])
+  const tool = {
+    name: "union",
+    description: "Union output",
+    input: undefined,
+    output,
+    execute: () => Effect.succeed({ content: "unused" }),
+  } as unknown as Info
+
+  const schema = definition(tool).outputSchema as Record<string, unknown>
+  expect(schema.anyOf).toBeUndefined()
+  expect(schema.oneOf).toBeUndefined()
+  expect(schema.type).toBe("object")
+})
