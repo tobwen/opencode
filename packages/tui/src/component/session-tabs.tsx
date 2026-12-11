@@ -22,7 +22,6 @@ import {
 } from "solid-js"
 import { onAnimationTick, Portal, useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
-import { isSessionNotFoundError } from "@opencode/client"
 import { useConfig } from "../config"
 import { useSessionTabs } from "../context/session-tabs"
 import { useData } from "../context/data"
