@@ -1113,6 +1113,7 @@ pub struct SessionShellInput {
     pub session_id: SessionID,
     pub id: Option<SessionMessageID>,
     pub command: String,
+    pub hidden: Option<bool>,
 }
 
 /// Input of `Client::session_compact`.
@@ -2187,6 +2188,22 @@ pub struct SessionInboxListInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionInboxWaitPayload {
+    pub seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInboxWait {
+    pub id: SessionMessageID,
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    pub time: SessionInboxUserTime,
+    pub r#type: tag::Wait,
+    pub payload: SessionInboxWaitPayload,
+    pub delivery: SessionInboxDelivery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionInboxMovePayload {
     #[serde(rename = "projectID")]
     pub project_id: ProjectID,
@@ -2213,6 +2230,7 @@ pub enum SessionInboxInfo {
     User(SessionInboxUser),
     Synthetic(SessionInboxSynthetic),
     Compaction(SessionInboxCompaction),
+    Wait(SessionInboxWait),
     Move(SessionInboxMove),
     /// A member this client does not know, kept as it arrived.
     Unknown(serde_json::Value),
@@ -2230,6 +2248,7 @@ impl SessionInboxInfo {
             Some("user") => raw.variant().map(Self::User),
             Some("synthetic") => raw.variant().map(Self::Synthetic),
             Some("compaction") => raw.variant().map(Self::Compaction),
+            Some("wait") => raw.variant().map(Self::Wait),
             Some("move") => raw.variant().map(Self::Move),
             _ => raw.unknown().map(Self::Unknown),
         }
@@ -2243,6 +2262,7 @@ impl SessionInboxInfo {
             Self::User(value) => value.r#type.as_str(),
             Self::Synthetic(value) => value.r#type.as_str(),
             Self::Compaction(value) => value.r#type.as_str(),
+            Self::Wait(value) => value.r#type.as_str(),
             Self::Move(value) => value.r#type.as_str(),
             Self::Unknown(value) => value.get("type").and_then(serde_json::Value::as_str).unwrap_or_default(),
         }
@@ -2254,6 +2274,7 @@ impl SessionInboxInfo {
             Self::User(value) => value.id.as_str(),
             Self::Synthetic(value) => value.id.as_str(),
             Self::Compaction(value) => value.id.as_str(),
+            Self::Wait(value) => value.id.as_str(),
             Self::Move(value) => value.id.as_str(),
             Self::Unknown(value) => value.get("id").and_then(serde_json::Value::as_str).unwrap_or_default(),
         }
@@ -2265,6 +2286,7 @@ impl SessionInboxInfo {
             Self::User(value) => value.session_id.as_str(),
             Self::Synthetic(value) => value.session_id.as_str(),
             Self::Compaction(value) => value.session_id.as_str(),
+            Self::Wait(value) => value.session_id.as_str(),
             Self::Move(value) => value.session_id.as_str(),
             Self::Unknown(value) => value.get("sessionID").and_then(serde_json::Value::as_str).unwrap_or_default(),
         }
@@ -2276,6 +2298,7 @@ impl SessionInboxInfo {
             Self::User(value) => Some(&value.time),
             Self::Synthetic(value) => Some(&value.time),
             Self::Compaction(value) => Some(&value.time),
+            Self::Wait(value) => Some(&value.time),
             Self::Move(value) => Some(&value.time),
             Self::Unknown(_) => None,
         }
@@ -2287,6 +2310,7 @@ impl SessionInboxInfo {
             Self::User(value) => value.time.created,
             Self::Synthetic(value) => value.time.created,
             Self::Compaction(value) => value.time.created,
+            Self::Wait(value) => value.time.created,
             Self::Move(value) => value.time.created,
             Self::Unknown(value) => {
                 value.pointer("/time/created").and_then(serde_json::Value::as_f64).unwrap_or_default()
@@ -2300,6 +2324,7 @@ impl SessionInboxInfo {
             Self::User(value) => Some(&value.delivery),
             Self::Synthetic(value) => Some(&value.delivery),
             Self::Compaction(value) => Some(&value.delivery),
+            Self::Wait(value) => Some(&value.delivery),
             Self::Move(value) => Some(&value.delivery),
             Self::Unknown(_) => None,
         }
@@ -2322,6 +2347,22 @@ pub struct SessionInboxUpdateInput {
     pub session_id: SessionID,
     pub inbox_id: SessionMessageID,
     pub delivery: SessionInboxDelivery,
+}
+
+/// Input of `Client::session_inbox_hold`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionInboxHoldInput {
+    pub session_id: SessionID,
+    pub held: bool,
+    pub inbox_id: SessionMessageID,
+    pub delivery: SessionInboxDelivery,
+}
+
+/// Input of `Client::session_pause`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionPauseInput {
+    pub session_id: SessionID,
+    pub seconds: i64,
 }
 
 /// Input of `Client::session_generate`.
@@ -3789,6 +3830,13 @@ pub struct SessionInboxItemCompaction {
     pub delivery: SessionInboxDelivery,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInboxItemWait {
+    pub r#type: tag::Wait,
+    pub payload: SessionInboxWaitPayload,
+    pub delivery: SessionInboxDelivery,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionInboxMovePayload1 {
     pub location: LocationRef,
@@ -3812,6 +3860,7 @@ pub enum SessionInboxItem {
     User(SessionInboxItemUser),
     Synthetic(SessionInboxItemSynthetic),
     Compaction(SessionInboxItemCompaction),
+    Wait(SessionInboxItemWait),
     Move(SessionInboxItemMove),
     /// A member this client does not know, kept as it arrived.
     Unknown(serde_json::Value),
@@ -3829,6 +3878,7 @@ impl SessionInboxItem {
             Some("user") => raw.variant().map(Self::User),
             Some("synthetic") => raw.variant().map(Self::Synthetic),
             Some("compaction") => raw.variant().map(Self::Compaction),
+            Some("wait") => raw.variant().map(Self::Wait),
             Some("move") => raw.variant().map(Self::Move),
             _ => raw.unknown().map(Self::Unknown),
         }
@@ -3842,6 +3892,7 @@ impl SessionInboxItem {
             Self::User(value) => value.r#type.as_str(),
             Self::Synthetic(value) => value.r#type.as_str(),
             Self::Compaction(value) => value.r#type.as_str(),
+            Self::Wait(value) => value.r#type.as_str(),
             Self::Move(value) => value.r#type.as_str(),
             Self::Unknown(value) => value.get("type").and_then(serde_json::Value::as_str).unwrap_or_default(),
         }
@@ -3853,6 +3904,7 @@ impl SessionInboxItem {
             Self::User(value) => Some(&value.delivery),
             Self::Synthetic(value) => Some(&value.delivery),
             Self::Compaction(value) => Some(&value.delivery),
+            Self::Wait(value) => Some(&value.delivery),
             Self::Move(value) => Some(&value.delivery),
             Self::Unknown(_) => None,
         }
@@ -8637,6 +8689,27 @@ pub struct SessionUsageUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionPauseStartedData {
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionPauseStarted {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::SessionPauseStarted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: SessionPauseStartedData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionTextDeltaData {
     #[serde(rename = "sessionID")]
     pub session_id: SessionID,
@@ -9129,6 +9202,19 @@ pub struct PersistentPtyRemoved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<IndexMap<String, serde_json::Value>>,
     pub r#type: tag::PersistentPtyRemoved,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: PersistentPtyRemovedData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PersistentPtySelected {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::PersistentPtySelected,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<LocationRef>,
     pub data: PersistentPtyRemovedData,
@@ -10003,6 +10089,7 @@ pub enum V2Event {
     SessionArchived(SessionArchived),
     SessionUnarchived(SessionUnarchived),
     SessionUsageUpdated(SessionUsageUpdated),
+    SessionPauseStarted(SessionPauseStarted),
     SessionDeleted(SessionDeleted),
     SessionForked(SessionForked),
     SessionInboxDelivered(SessionInboxDelivered),
@@ -10062,6 +10149,7 @@ pub enum V2Event {
     PtyDeleted(PtyDeleted),
     PersistentPtyAdded(PersistentPtyAdded),
     PersistentPtyRemoved(PersistentPtyRemoved),
+    PersistentPtySelected(PersistentPtySelected),
     PersistentPtyUpdated(PersistentPtyUpdated),
     ShellCreated(ShellCreated),
     ShellExited(ShellExited),
@@ -10123,6 +10211,7 @@ impl V2Event {
             Some("session.archived") => raw.variant().map(Self::SessionArchived),
             Some("session.unarchived") => raw.variant().map(Self::SessionUnarchived),
             Some("session.usage.updated") => raw.variant().map(Self::SessionUsageUpdated),
+            Some("session.pause.started") => raw.variant().map(Self::SessionPauseStarted),
             Some("session.deleted") => raw.variant().map(Self::SessionDeleted),
             Some("session.forked") => raw.variant().map(Self::SessionForked),
             Some("session.inbox.delivered") => raw.variant().map(Self::SessionInboxDelivered),
@@ -10182,6 +10271,7 @@ impl V2Event {
             Some("pty.deleted") => raw.variant().map(Self::PtyDeleted),
             Some("persistent-pty.added") => raw.variant().map(Self::PersistentPtyAdded),
             Some("persistent-pty.removed") => raw.variant().map(Self::PersistentPtyRemoved),
+            Some("persistent-pty.selected") => raw.variant().map(Self::PersistentPtySelected),
             Some("persistent-pty.updated") => raw.variant().map(Self::PersistentPtyUpdated),
             Some("shell.created") => raw.variant().map(Self::ShellCreated),
             Some("shell.exited") => raw.variant().map(Self::ShellExited),
@@ -10239,6 +10329,7 @@ impl V2Event {
             Self::SessionArchived(value) => value.r#type.as_str(),
             Self::SessionUnarchived(value) => value.r#type.as_str(),
             Self::SessionUsageUpdated(value) => value.r#type.as_str(),
+            Self::SessionPauseStarted(value) => value.r#type.as_str(),
             Self::SessionDeleted(value) => value.r#type.as_str(),
             Self::SessionForked(value) => value.r#type.as_str(),
             Self::SessionInboxDelivered(value) => value.r#type.as_str(),
@@ -10298,6 +10389,7 @@ impl V2Event {
             Self::PtyDeleted(value) => value.r#type.as_str(),
             Self::PersistentPtyAdded(value) => value.r#type.as_str(),
             Self::PersistentPtyRemoved(value) => value.r#type.as_str(),
+            Self::PersistentPtySelected(value) => value.r#type.as_str(),
             Self::PersistentPtyUpdated(value) => value.r#type.as_str(),
             Self::ShellCreated(value) => value.r#type.as_str(),
             Self::ShellExited(value) => value.r#type.as_str(),
@@ -10353,6 +10445,7 @@ impl V2Event {
             Self::SessionArchived(value) => value.id.as_str(),
             Self::SessionUnarchived(value) => value.id.as_str(),
             Self::SessionUsageUpdated(value) => value.id.as_str(),
+            Self::SessionPauseStarted(value) => value.id.as_str(),
             Self::SessionDeleted(value) => value.id.as_str(),
             Self::SessionForked(value) => value.id.as_str(),
             Self::SessionInboxDelivered(value) => value.id.as_str(),
@@ -10412,6 +10505,7 @@ impl V2Event {
             Self::PtyDeleted(value) => value.id.as_str(),
             Self::PersistentPtyAdded(value) => value.id.as_str(),
             Self::PersistentPtyRemoved(value) => value.id.as_str(),
+            Self::PersistentPtySelected(value) => value.id.as_str(),
             Self::PersistentPtyUpdated(value) => value.id.as_str(),
             Self::ShellCreated(value) => value.id.as_str(),
             Self::ShellExited(value) => value.id.as_str(),
@@ -10467,6 +10561,7 @@ impl V2Event {
             Self::SessionArchived(value) => Some(value.created),
             Self::SessionUnarchived(value) => Some(value.created),
             Self::SessionUsageUpdated(value) => Some(value.created),
+            Self::SessionPauseStarted(value) => Some(value.created),
             Self::SessionDeleted(value) => Some(value.created),
             Self::SessionForked(value) => Some(value.created),
             Self::SessionInboxDelivered(value) => Some(value.created),
@@ -10526,6 +10621,7 @@ impl V2Event {
             Self::PtyDeleted(value) => Some(value.created),
             Self::PersistentPtyAdded(value) => Some(value.created),
             Self::PersistentPtyRemoved(value) => Some(value.created),
+            Self::PersistentPtySelected(value) => Some(value.created),
             Self::PersistentPtyUpdated(value) => Some(value.created),
             Self::ShellCreated(value) => Some(value.created),
             Self::ShellExited(value) => Some(value.created),
@@ -10580,6 +10676,7 @@ impl V2Event {
             Self::SessionArchived(value) => value.metadata.as_ref(),
             Self::SessionUnarchived(value) => value.metadata.as_ref(),
             Self::SessionUsageUpdated(value) => value.metadata.as_ref(),
+            Self::SessionPauseStarted(value) => value.metadata.as_ref(),
             Self::SessionDeleted(value) => value.metadata.as_ref(),
             Self::SessionForked(value) => value.metadata.as_ref(),
             Self::SessionInboxDelivered(value) => value.metadata.as_ref(),
@@ -10639,6 +10736,7 @@ impl V2Event {
             Self::PtyDeleted(value) => value.metadata.as_ref(),
             Self::PersistentPtyAdded(value) => value.metadata.as_ref(),
             Self::PersistentPtyRemoved(value) => value.metadata.as_ref(),
+            Self::PersistentPtySelected(value) => value.metadata.as_ref(),
             Self::PersistentPtyUpdated(value) => value.metadata.as_ref(),
             Self::ShellCreated(value) => value.metadata.as_ref(),
             Self::ShellExited(value) => value.metadata.as_ref(),
@@ -10732,6 +10830,7 @@ impl V2Event {
             | Self::ModelUpdated(_)
             | Self::AgentUpdated(_)
             | Self::SessionUsageUpdated(_)
+            | Self::SessionPauseStarted(_)
             | Self::SessionTextDelta(_)
             | Self::SessionReasoningDelta(_)
             | Self::SessionToolInputDelta(_)
@@ -10753,6 +10852,7 @@ impl V2Event {
             | Self::PtyDeleted(_)
             | Self::PersistentPtyAdded(_)
             | Self::PersistentPtyRemoved(_)
+            | Self::PersistentPtySelected(_)
             | Self::PersistentPtyUpdated(_)
             | Self::ShellCreated(_)
             | Self::ShellExited(_)
@@ -10846,6 +10946,7 @@ impl V2Event {
             | Self::ModelUpdated(_)
             | Self::AgentUpdated(_)
             | Self::SessionUsageUpdated(_)
+            | Self::SessionPauseStarted(_)
             | Self::SessionTextDelta(_)
             | Self::SessionReasoningDelta(_)
             | Self::SessionToolInputDelta(_)
@@ -10867,6 +10968,7 @@ impl V2Event {
             | Self::PtyDeleted(_)
             | Self::PersistentPtyAdded(_)
             | Self::PersistentPtyRemoved(_)
+            | Self::PersistentPtySelected(_)
             | Self::PersistentPtyUpdated(_)
             | Self::ShellCreated(_)
             | Self::ShellExited(_)
@@ -10960,6 +11062,7 @@ impl V2Event {
             | Self::ModelUpdated(_)
             | Self::AgentUpdated(_)
             | Self::SessionUsageUpdated(_)
+            | Self::SessionPauseStarted(_)
             | Self::SessionTextDelta(_)
             | Self::SessionReasoningDelta(_)
             | Self::SessionToolInputDelta(_)
@@ -10981,6 +11084,7 @@ impl V2Event {
             | Self::PtyDeleted(_)
             | Self::PersistentPtyAdded(_)
             | Self::PersistentPtyRemoved(_)
+            | Self::PersistentPtySelected(_)
             | Self::PersistentPtyUpdated(_)
             | Self::ShellCreated(_)
             | Self::ShellExited(_)
@@ -11038,6 +11142,7 @@ pub enum EventKind {
     SessionArchived,
     SessionUnarchived,
     SessionUsageUpdated,
+    SessionPauseStarted,
     SessionDeleted,
     SessionForked,
     SessionInboxDelivered,
@@ -11097,6 +11202,7 @@ pub enum EventKind {
     PtyDeleted,
     PersistentPtyAdded,
     PersistentPtyRemoved,
+    PersistentPtySelected,
     PersistentPtyUpdated,
     ShellCreated,
     ShellExited,
@@ -11131,7 +11237,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// How many kinds there are, `Unknown` included.
-    pub const COUNT: usize = 108;
+    pub const COUNT: usize = 110;
 
     /// The kind an event whose `type` is `tag` decodes to.
     pub fn from_tag(tag: &str) -> Self {
@@ -11155,6 +11261,7 @@ impl EventKind {
             "session.archived" => Self::SessionArchived,
             "session.unarchived" => Self::SessionUnarchived,
             "session.usage.updated" => Self::SessionUsageUpdated,
+            "session.pause.started" => Self::SessionPauseStarted,
             "session.deleted" => Self::SessionDeleted,
             "session.forked" => Self::SessionForked,
             "session.inbox.delivered" => Self::SessionInboxDelivered,
@@ -11214,6 +11321,7 @@ impl EventKind {
             "pty.deleted" => Self::PtyDeleted,
             "persistent-pty.added" => Self::PersistentPtyAdded,
             "persistent-pty.removed" => Self::PersistentPtyRemoved,
+            "persistent-pty.selected" => Self::PersistentPtySelected,
             "persistent-pty.updated" => Self::PersistentPtyUpdated,
             "shell.created" => Self::ShellCreated,
             "shell.exited" => Self::ShellExited,
@@ -11276,6 +11384,7 @@ impl V2Event {
             Self::SessionArchived(_) => EventKind::SessionArchived,
             Self::SessionUnarchived(_) => EventKind::SessionUnarchived,
             Self::SessionUsageUpdated(_) => EventKind::SessionUsageUpdated,
+            Self::SessionPauseStarted(_) => EventKind::SessionPauseStarted,
             Self::SessionDeleted(_) => EventKind::SessionDeleted,
             Self::SessionForked(_) => EventKind::SessionForked,
             Self::SessionInboxDelivered(_) => EventKind::SessionInboxDelivered,
@@ -11335,6 +11444,7 @@ impl V2Event {
             Self::PtyDeleted(_) => EventKind::PtyDeleted,
             Self::PersistentPtyAdded(_) => EventKind::PersistentPtyAdded,
             Self::PersistentPtyRemoved(_) => EventKind::PersistentPtyRemoved,
+            Self::PersistentPtySelected(_) => EventKind::PersistentPtySelected,
             Self::PersistentPtyUpdated(_) => EventKind::PersistentPtyUpdated,
             Self::ShellCreated(_) => EventKind::ShellCreated,
             Self::ShellExited(_) => EventKind::ShellExited,
@@ -11493,6 +11603,17 @@ pub struct PersistentPtyReadResult {
 
 /// Output of `Client::experimental_persistent_pty_read`.
 pub type ExperimentalPersistentPtyReadOutput = Option<PersistentPtyReadResult>;
+
+/// Input of `Client::experimental_persistent_pty_write`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPersistentPtyWriteInput {
+    pub session_id: SessionID,
+    pub data: String,
+    pub visible: Option<bool>,
+}
+
+/// Output of `Client::experimental_persistent_pty_write`.
+pub type ExperimentalPersistentPtyWriteOutput = Option<PtyID>;
 
 /// Input of `Client::experimental_persistent_pty_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -14379,6 +14500,10 @@ pub struct ConfigEntryDocumentInfoProvidersValue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compatibility: Option<ProviderCompatibility>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whitelist: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blacklist: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<ConfigProviderSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers: Option<IndexMap<String, String>>,
@@ -15602,11 +15727,11 @@ pub mod tag {
         NeedsAuth = "needs_auth", None = "none", Number = "number", Oauth = "oauth", Offline = "offline", Oidc = "oidc",
         Online = "online", Package = "package", Pending = "pending", PermissionAsked = "permission.asked",
         PermissionReplied = "permission.replied", PersistentPtyAdded = "persistent-pty.added",
-        PersistentPtyRemoved = "persistent-pty.removed", PersistentPtyUpdated = "persistent-pty.updated",
-        PluginUpdated = "plugin.updated", Predicate = "predicate", ProjectUpdated = "project.updated",
-        Prompt = "prompt", ProtocolError = "protocol-error", ProtocolMismatch = "protocol-mismatch",
-        ProviderUpdated = "provider.updated", PtyCreated = "pty.created", PtyDeleted = "pty.deleted",
-        PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
+        PersistentPtyRemoved = "persistent-pty.removed", PersistentPtySelected = "persistent-pty.selected",
+        PersistentPtyUpdated = "persistent-pty.updated", PluginUpdated = "plugin.updated", Predicate = "predicate",
+        ProjectUpdated = "project.updated", Prompt = "prompt", ProtocolError = "protocol-error",
+        ProtocolMismatch = "protocol-mismatch", ProviderUpdated = "provider.updated", PtyCreated = "pty.created",
+        PtyDeleted = "pty.deleted", PtyExited = "pty.exited", PtyUpdated = "pty.updated", Reasoning = "reasoning",
         ReferenceUpdated = "reference.updated", Remote = "remote", Retry = "retry", Running = "running",
         Score = "score", Sdk = "sdk", ServerConnected = "server.connected",
         SessionAgentSelected = "session.agent.selected", SessionArchived = "session.archived",
@@ -15623,31 +15748,31 @@ pub mod tag {
         SessionInstructionsUpdated = "session.instructions.updated",
         SessionMessageContentUpdated = "session.message.content.updated",
         SessionMetadataUpdated = "session.metadata.updated", SessionModelSelected = "session.model.selected",
-        SessionMoved = "session.moved", SessionPermissions = "session.permissions",
-        SessionReasoningDelta = "session.reasoning.delta", SessionReasoningEnded = "session.reasoning.ended",
-        SessionReasoningStarted = "session.reasoning.started", SessionRenamed = "session.renamed",
-        SessionRetryScheduled = "session.retry.scheduled", SessionRevertCleared = "session.revert.cleared",
-        SessionRevertCommitted = "session.revert.committed", SessionRevertStaged = "session.revert.staged",
-        SessionShellEnded = "session.shell.ended", SessionShellStarted = "session.shell.started",
-        SessionSkillActivated = "session.skill.activated", SessionStatus = "session.status",
-        SessionStepEnded = "session.step.ended", SessionStepFailed = "session.step.failed",
-        SessionStepFirstToken = "session.step.first-token", SessionStepStarted = "session.step.started",
-        SessionStepStreamed = "session.step.streamed", SessionSynthetic = "session.synthetic",
-        SessionTextDelta = "session.text.delta", SessionTextEnded = "session.text.ended",
-        SessionTextStarted = "session.text.started", SessionToolCalled = "session.tool.called",
-        SessionToolDurable = "session.tool.durable", SessionToolFailed = "session.tool.failed",
-        SessionToolInputDelta = "session.tool.input.delta", SessionToolInputEnded = "session.tool.input.ended",
-        SessionToolInputStarted = "session.tool.input.started", SessionToolProgress = "session.tool.progress",
-        SessionToolSuccess = "session.tool.success", SessionUnarchived = "session.unarchived",
-        SessionUsageRecorded = "session.usage.recorded", SessionUsageUpdated = "session.usage.updated",
-        SessionViewed = "session.viewed", Shell = "shell", ShellCreated = "shell.created",
-        ShellDeleted = "shell.deleted", ShellExited = "shell.exited", Skill = "skill", SkillUpdated = "skill.updated",
-        Snapshot = "snapshot", Streaming = "streaming", String = "string", Subagent = "subagent", Summary = "summary",
-        Synthetic = "synthetic", System = "system", Text = "text", Through = "through", Tool = "tool",
-        TuiCommandExecute = "tui.command.execute", TuiPromptAppend = "tui.prompt.append",
-        TuiSessionSelect = "tui.session.select", TuiToastShow = "tui.toast.show", Unpaired = "unpaired", Uri = "uri",
-        Url = "url", User = "user", VcsBranchUpdated = "vcs.branch.updated", Video = "video", Webrtc = "webrtc",
-        WebsearchUpdated = "websearch.updated", Websocket = "websocket", WorktreeResolved = "worktree.resolved",
-        WorktreeUpdated = "worktree.updated",
+        SessionMoved = "session.moved", SessionPauseStarted = "session.pause.started",
+        SessionPermissions = "session.permissions", SessionReasoningDelta = "session.reasoning.delta",
+        SessionReasoningEnded = "session.reasoning.ended", SessionReasoningStarted = "session.reasoning.started",
+        SessionRenamed = "session.renamed", SessionRetryScheduled = "session.retry.scheduled",
+        SessionRevertCleared = "session.revert.cleared", SessionRevertCommitted = "session.revert.committed",
+        SessionRevertStaged = "session.revert.staged", SessionShellEnded = "session.shell.ended",
+        SessionShellStarted = "session.shell.started", SessionSkillActivated = "session.skill.activated",
+        SessionStatus = "session.status", SessionStepEnded = "session.step.ended",
+        SessionStepFailed = "session.step.failed", SessionStepFirstToken = "session.step.first-token",
+        SessionStepStarted = "session.step.started", SessionStepStreamed = "session.step.streamed",
+        SessionSynthetic = "session.synthetic", SessionTextDelta = "session.text.delta",
+        SessionTextEnded = "session.text.ended", SessionTextStarted = "session.text.started",
+        SessionToolCalled = "session.tool.called", SessionToolDurable = "session.tool.durable",
+        SessionToolFailed = "session.tool.failed", SessionToolInputDelta = "session.tool.input.delta",
+        SessionToolInputEnded = "session.tool.input.ended", SessionToolInputStarted = "session.tool.input.started",
+        SessionToolProgress = "session.tool.progress", SessionToolSuccess = "session.tool.success",
+        SessionUnarchived = "session.unarchived", SessionUsageRecorded = "session.usage.recorded",
+        SessionUsageUpdated = "session.usage.updated", SessionViewed = "session.viewed", Shell = "shell",
+        ShellCreated = "shell.created", ShellDeleted = "shell.deleted", ShellExited = "shell.exited", Skill = "skill",
+        SkillUpdated = "skill.updated", Snapshot = "snapshot", Streaming = "streaming", String = "string",
+        Subagent = "subagent", Summary = "summary", Synthetic = "synthetic", System = "system", Text = "text",
+        Through = "through", Tool = "tool", TuiCommandExecute = "tui.command.execute",
+        TuiPromptAppend = "tui.prompt.append", TuiSessionSelect = "tui.session.select", TuiToastShow = "tui.toast.show",
+        Unpaired = "unpaired", Uri = "uri", Url = "url", User = "user", VcsBranchUpdated = "vcs.branch.updated",
+        Video = "video", Wait = "wait", Webrtc = "webrtc", WebsearchUpdated = "websearch.updated",
+        Websocket = "websocket", WorktreeResolved = "worktree.resolved", WorktreeUpdated = "worktree.updated",
     }
 }

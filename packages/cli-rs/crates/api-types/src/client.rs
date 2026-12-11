@@ -327,6 +327,9 @@ pub fn session_shell(input: &SessionShellInput) -> Call<()> {
         call.field("id", value);
     }
     call.field("command", &input.command);
+    if let Some(value) = &input.hidden {
+        call.field("hidden", value);
+    }
     call
 }
 
@@ -413,6 +416,26 @@ pub fn session_inbox_update(input: &SessionInboxUpdateInput) -> Call<()> {
     call.path = format!("/api/session/{}/inbox/{}", call.param(&input.session_id), call.param(&input.inbox_id));
     call.object();
     call.field("delivery", &input.delivery);
+    call
+}
+
+/// `POST /api/session/:sessionID/inbox/hold` (`inbox.hold`)
+pub fn session_inbox_hold(input: &SessionInboxHoldInput) -> Call<()> {
+    let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/session/{}/inbox/hold", call.param(&input.session_id));
+    call.object();
+    call.field("held", &input.held);
+    call.field("inboxID", &input.inbox_id);
+    call.field("delivery", &input.delivery);
+    call
+}
+
+/// `POST /api/session/:sessionID/pause` (`pause`)
+pub fn session_pause(input: &SessionPauseInput) -> Call<()> {
+    let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/session/{}/pause", call.param(&input.session_id));
+    call.object();
+    call.field("seconds", &input.seconds);
     call
 }
 
@@ -1567,6 +1590,20 @@ pub fn experimental_persistent_pty_read(
     call
 }
 
+/// `POST /api/experimental/session/:sessionID/terminal/input` (`persistentPty.write`)
+pub fn experimental_persistent_pty_write(
+    input: &ExperimentalPersistentPtyWriteInput,
+) -> Call<ExperimentalPersistentPtyWriteOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 503]);
+    call.path = format!("/api/experimental/session/{}/terminal/input", call.param(&input.session_id));
+    call.object();
+    call.field("data", &input.data);
+    if let Some(value) = &input.visible {
+        call.field("visible", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/session/:sessionID/terminal` (`persistentPty.list`)
 pub fn experimental_persistent_pty_list(
     input: &ExperimentalPersistentPtyListInput,
@@ -2694,6 +2731,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 session_id: field(input, "sessionID")?,
                 id: field(input, "id")?,
                 command: field(input, "command")?,
+                hidden: field(input, "hidden")?,
             })
             .cast())
         })()),
@@ -2746,6 +2784,22 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 session_id: field(input, "sessionID")?,
                 inbox_id: field(input, "inboxID")?,
                 delivery: field(input, "delivery")?,
+            })
+            .cast())
+        })()),
+        "session.inbox.hold" => Some((|| {
+            Ok(session_inbox_hold(&SessionInboxHoldInput {
+                session_id: field(input, "sessionID")?,
+                held: field(input, "held")?,
+                inbox_id: field(input, "inboxID")?,
+                delivery: field(input, "delivery")?,
+            })
+            .cast())
+        })()),
+        "session.pause" => Some((|| {
+            Ok(session_pause(&SessionPauseInput {
+                session_id: field(input, "sessionID")?,
+                seconds: field(input, "seconds")?,
             })
             .cast())
         })()),
@@ -3345,6 +3399,14 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(experimental_persistent_pty_read(&ExperimentalPersistentPtyReadInput {
                 session_id: field(input, "sessionID")?,
                 lines: field(input, "lines")?,
+            })
+            .cast())
+        })()),
+        "experimental.persistentPty.write" => Some((|| {
+            Ok(experimental_persistent_pty_write(&ExperimentalPersistentPtyWriteInput {
+                session_id: field(input, "sessionID")?,
+                data: field(input, "data")?,
+                visible: field(input, "visible")?,
             })
             .cast())
         })()),
