@@ -571,8 +571,8 @@ export interface Composer {
   append(text: string, options?: { readonly sessionID?: string }): boolean
   /** Replaces a session's composer text; false when it went to the stashed draft instead. */
   set(text: string, options?: { readonly sessionID?: string }): boolean
-  /** The composer text of a session, or its stashed draft text when no tab shows it. */
-  current(options?: { readonly sessionID?: string }): string | undefined
+  /** The composer text of a session, or its stashed draft text when no tab shows it. `expand` unfolds pasted parts. */
+  current(options?: { readonly sessionID?: string; readonly expand?: boolean }): string | undefined
 }
 
 export interface Context {

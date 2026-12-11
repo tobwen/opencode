@@ -35,6 +35,11 @@ export function stashedPromptText(sessionID: string | undefined) {
   return byTab.get(sessionID)?.prompt.text
 }
 
+/** The stashed draft of a tab, read without consuming it; carries the pasted parts the text only names. */
+export function stashedPrompt(sessionID: string | undefined) {
+  return byTab.get(sessionID)?.prompt
+}
+
 /** Marks a tab's mounted composer as the one {@link appendToSessionPrompt} writes to; returns its unregister. */
 export function registerComposer(sessionID: string | undefined, composer: PromptRef) {
   composers.set(sessionID, composer)
