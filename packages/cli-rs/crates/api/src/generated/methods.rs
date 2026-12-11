@@ -54,6 +54,8 @@ impl Client {
     endpoint!(" `GET /api/session/:sessionID/inbox` (`inbox.list`)", session_inbox_list, session_inbox_list_call, data, SessionInboxListOutput, input: SessionInboxListInput);
     endpoint!(" `DELETE /api/session/:sessionID/inbox/:inboxID` (`inbox.cancel`)", session_inbox_cancel, session_inbox_cancel_call, empty, (), input: SessionInboxCancelInput);
     endpoint!(" `PATCH /api/session/:sessionID/inbox/:inboxID` (`inbox.update`)", session_inbox_update, session_inbox_update_call, empty, (), input: SessionInboxUpdateInput);
+    endpoint!(" `POST /api/session/:sessionID/inbox/hold` (`inbox.hold`)", session_inbox_hold, session_inbox_hold_call, empty, (), input: SessionInboxHoldInput);
+    endpoint!(" `POST /api/session/:sessionID/pause` (`pause`)", session_pause, session_pause_call, empty, (), input: SessionPauseInput);
     endpoint!(" `POST /api/session/:sessionID/generate` (`generate`)", session_generate, session_generate_call, data, SessionGenerateOutput, input: SessionGenerateInput);
     endpoint!(" `POST /api/session/:sessionID/interrupt` (`interrupt`)", session_interrupt, session_interrupt_call, json, SessionInterruptOutput, input: SessionInterruptInput);
     endpoint!(" `POST /api/session/:sessionID/background` (`background`)", session_background, session_background_call, empty, (), input: SessionBackgroundInput);
@@ -151,6 +153,7 @@ impl Client {
     endpoint!(" `DELETE /api/pty/:ptyID` (`remove`)", pty_remove, pty_remove_call, empty, (), input: PtyRemoveInput);
     endpoint!(" `POST /api/pty/:ptyID/connect-token` (`connect.token`)", pty_connect_token, pty_connect_token_call, json, PtyConnectTokenOutput, input: PtyConnectTokenInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/terminal/read` (`persistentPty.read`)", experimental_persistent_pty_read, experimental_persistent_pty_read_call, data, ExperimentalPersistentPtyReadOutput, input: ExperimentalPersistentPtyReadInput);
+    endpoint!(" `POST /api/experimental/session/:sessionID/terminal/input` (`persistentPty.write`)", experimental_persistent_pty_write, experimental_persistent_pty_write_call, data, ExperimentalPersistentPtyWriteOutput, input: ExperimentalPersistentPtyWriteInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/terminal` (`persistentPty.list`)", experimental_persistent_pty_list, experimental_persistent_pty_list_call, data, ExperimentalPersistentPtyListOutput, input: ExperimentalPersistentPtyListInput);
     endpoint!(" `POST /api/experimental/session/:sessionID/terminal` (`persistentPty.create`)", experimental_persistent_pty_create, experimental_persistent_pty_create_call, data, ExperimentalPersistentPtyCreateOutput, input: ExperimentalPersistentPtyCreateInput);
     endpoint!(
