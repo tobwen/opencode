@@ -50,9 +50,10 @@ import {
   appendToSessionPrompt,
   saveDraft,
   sessionComposer,
-  stashedPromptText,
+  stashedPrompt,
 } from "../component/prompt/draft-stash"
 import { emptyPrompt } from "../prompt/history"
+import { expandPastedTextPlaceholders } from "../prompt/part"
 import { useLocal } from "../context/local"
 import { errorMessage } from "../util/error"
 import { abbreviateHome } from "../util/path-format"
@@ -139,8 +140,13 @@ export function createComposerApi(widthMethod: WidthMethod) {
       saveDraft(sessionID, { prompt: { ...emptyPrompt(), text }, cursor: Infinity })
       return false
     },
-    current(sessionID: string) {
-      return sessionComposer(sessionID)?.current.text ?? stashedPromptText(sessionID)
+    current(sessionID: string, expand = false) {
+      const composer = sessionComposer(sessionID)
+      if (composer)
+        return expand ? expandPastedTextPlaceholders(composer.current.text, composer.current.pasted) : composer.current.text
+      const draft = stashedPrompt(sessionID)
+      if (!draft) return undefined
+      return expand ? expandPastedTextPlaceholders(draft.text, draft.pasted) : draft.text
     },
   }
 }
@@ -372,7 +378,7 @@ export function createPluginContext(input: {
         current(options) {
           const sessionID = options?.sessionID ?? activeSession()
           if (!sessionID) return undefined
-          return host.composer.current(sessionID)
+          return host.composer.current(sessionID, options?.expand)
         },
       },
       model: {

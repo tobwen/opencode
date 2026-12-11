@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { createComposerApi, createPluginContext, type Registry, type usePluginHost } from "../src/plugin/api"
 import {
   registerComposer,
+  saveDraft,
   stashedPromptText,
   takeDraft,
 } from "../src/component/prompt/draft-stash"
@@ -61,6 +62,43 @@ test("set replaces the composer text and keeps the cursor at the end", () => {
   expect(composer.current.text).toBe("new")
 
   unregister()
+})
+
+test("expand unfolds pasted parts, the plain read keeps the label", () => {
+  const sessionID = freshSession("pasted")
+  const composer = fakeComposer()
+  const unregister = registerComposer(sessionID, composer)
+  const api = createComposerApi("wcwidth")
+
+  // A multi-line paste stays a label in the text; its lines live in the pasted part.
+  const label = "[Pasted ~2 lines]"
+  composer.current = {
+    ...emptyPrompt(),
+    text: `before ${label} after`,
+    pasted: [{ text: "line one\nline two", source: { start: 7, end: 7 + label.length, text: label } }],
+  }
+
+  expect(api.current(sessionID)).toBe(`before ${label} after`)
+  expect(api.current(sessionID, true)).toBe("before line one\nline two after")
+
+  unregister()
+})
+
+test("expand unfolds a stashed draft too", () => {
+  const sessionID = freshSession("pasted-stashed")
+  const api = createComposerApi("wcwidth")
+  const label = "[Pasted ~1 line]"
+  saveDraft(sessionID, {
+    prompt: {
+      ...emptyPrompt(),
+      text: `x ${label}`,
+      pasted: [{ text: "hidden line", source: { start: 2, end: 2 + label.length, text: label } }],
+    },
+    cursor: 0,
+  })
+
+  expect(api.current(sessionID)).toBe(`x ${label}`)
+  expect(api.current(sessionID, true)).toBe("x hidden line")
 })
 
 test("a session without a mounted tab receives text in its stashed draft", () => {
