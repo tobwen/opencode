@@ -735,6 +735,11 @@ smoke(
       expect(yield* Effect.promise(() => events.next("persistent-pty.added"))).toMatchObject({
         data: { sessionID, terminal: { id: terminal.id } },
       })
+      // The daemon takes input only from a controller attachment, so writing needs one first.
+      yield* Effect.acquireRelease(
+        Effect.promise(() => openTerminalSocket(base, terminal.id, "visible-writer")),
+        (connection) => Effect.sync(() => connection.socket.close()),
+      )
       yield* request(base, "POST", `/api/experimental/session/${sessionID}/terminal/input`, { data: "revealed\n" })
       expect(yield* Effect.promise(() => events.next("persistent-pty.selected"))).toMatchObject({
         data: { sessionID, ptyID: terminal.id },
