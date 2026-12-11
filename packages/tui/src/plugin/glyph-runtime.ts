@@ -1,4 +1,3 @@
-import * as solid from "@opentui/solid"
 import { replaceCollapsedGlyph } from "@opencode/plugin/runtime"
 
 /**
@@ -12,7 +11,7 @@ import { replaceCollapsedGlyph } from "@opencode/plugin/runtime"
  *
  * An accessor stays a function so Solid still tracks it.
  */
-export function withCollapsedMarker(runtime: typeof solid): typeof solid {
+export function withCollapsedMarker(runtime: typeof import("@opentui/solid")): typeof import("@opentui/solid") {
   // A future OpenTUI may rename these. Leaving the runtime untouched keeps the
   // plugin UI working; only the marker stays as the plugin drew it.
   if (typeof runtime.createTextNode !== "function" || typeof runtime.insert !== "function") return runtime
@@ -30,5 +29,5 @@ export function withCollapsedMarker(runtime: typeof solid): typeof solid {
     createTextNode: (value: string) => runtime.createTextNode(rewriteValue(value) as string),
     insert: (parent: unknown, accessor: unknown, ...rest: unknown[]) =>
       (runtime.insert as (...args: unknown[]) => unknown)(parent, rewriteValue(accessor), ...rest),
-  } as typeof solid
+  } as typeof import("@opentui/solid")
 }
