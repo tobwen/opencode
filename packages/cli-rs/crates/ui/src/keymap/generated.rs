@@ -11,7 +11,7 @@ pub const LEADER_DEFAULT: &str = "ctrl+x";
 
 pub const DEFINITIONS: &[Definition] = &[
     Definition { name: "leader", default: "\"ctrl+x\"", description: "Leader key for keybind combinations" },
-    Definition { name: "app.exit", default: "\"ctrl+c,ctrl+d,<leader>q\"", description: "Exit the application" },
+    Definition { name: "app.exit", default: "\"ctrl+c,ctrl+d\"", description: "Exit the application" },
     Definition { name: "app.clear", default: "\"ctrl+l\"", description: "Clear the screen in mini" },
     Definition { name: "app.debug", default: "\"none\"", description: "Toggle debug panel" },
     Definition { name: "app.console", default: "\"none\"", description: "Toggle console" },
@@ -95,8 +95,9 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { name: "session.aside", default: "\"none\"", description: "Ask a side question" },
     Definition { name: "session.cd", default: "\"none\"", description: "Change working directory" },
     Definition { name: "session.queued_prompts", default: "\"<leader>q\"", description: "Manage queued prompts" },
-    Definition { name: "queued_prompt.undo", default: "\"ctrl+u\"", description: "Undo queued prompt" },
-    Definition { name: "queued_prompt.delete", default: "\"ctrl+d\"", description: "Delete queued prompt" },
+    Definition { name: "pending_prompt.undo", default: "\"ctrl+u\"", description: "Undo pending prompt" },
+    Definition { name: "pending_prompt.delete", default: "\"ctrl+d\"", description: "Delete pending prompt" },
+    Definition { name: "pending_prompt.edit", default: "\"ctrl+g\"", description: "Edit pending prompt" },
     Definition { name: "session.toggle.exploration_grouping", default: "\"none\"", description: "Toggle related tool call grouping" },
     Definition { name: "session.verbosity.cycle", default: "\"none\"", description: "Cycle transcript verbosity" },
     Definition { name: "session.child.first", default: "\"down\"", description: "Toggle subagent picker" },
@@ -219,6 +220,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { name: "composer.terminal.up", default: "\"up,k\"", description: "Previous terminal" },
     Definition { name: "composer.terminal.down", default: "\"down,j\"", description: "Next terminal" },
     Definition { name: "composer.terminal.select", default: "\"return\"", description: "Select terminal" },
+    Definition { name: "composer.terminal.kill", default: "\"ctrl+d\"", description: "Kill terminal" },
     Definition { name: "dialog.select.prev", default: "\"up,ctrl+p\"", description: "Move to previous dialog item" },
     Definition { name: "dialog.select.next", default: "\"down,ctrl+n\"", description: "Move to next dialog item" },
     Definition { name: "dialog.select.page_up", default: "\"pageup\"", description: "Move up one page in dialog" },
