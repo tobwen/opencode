@@ -151,8 +151,9 @@ impl Shared {
     }
 }
 
-/// Interrupting before the model has answered with text or a tool call takes the prompt back, as `/undo` does: the
-/// likeliest reason to stop that early is to reword what was just sent.
+/// Interrupting before the model has produced text, reasoning or a tool call takes the prompt back, as `/undo`
+/// does: the likeliest reason to stop that early is to reword what was just sent. Once thinking has started,
+/// taking the prompt back would commit a revert and delete that thinking, so it keeps the plain interrupt.
 fn wait_and_take_back(tui: &Tui, session: SessionID) {
     let client = tui.data.client().clone();
     let target = session.clone();
@@ -240,8 +241,8 @@ fn interrupt_error(tui: &Tui, error: &opencode_api::error::Error) {
     tui.toasts.show(ToastOptions::new(Variant::Error, error.tui_message()).duration(Duration::from_millis(5000)));
 }
 
-/// The latest user prompt, unless the model has already answered it with text or a tool call, or a shell command,
-/// compaction, or synthetic prompt has run since.
+/// The latest user prompt, unless the model has already produced text, reasoning or a tool call for it, or a
+/// shell command, compaction, or synthetic prompt has run since.
 fn unanswered_prompt(messages: &[SessionMessageInfo]) -> Option<SessionMessageUser> {
     let index = messages.iter().rposition(|message| matches!(message, SessionMessageInfo::User(_)))?;
     let SessionMessageInfo::User(message) = &messages[index] else { return None };
@@ -252,7 +253,8 @@ fn unanswered_prompt(messages: &[SessionMessageInfo]) -> Option<SessionMessageUs
         SessionMessageInfo::Assistant(assistant) => assistant.content.iter().any(|part| match part {
             SessionMessageAssistantContentItem::Tool(_) => true,
             SessionMessageAssistantContentItem::Text(text) => !text.text.trim().is_empty(),
-            _ => false,
+            SessionMessageAssistantContentItem::Reasoning(reasoning) => !reasoning.text.trim().is_empty(),
+            SessionMessageAssistantContentItem::Unknown(_) => false,
         }),
         _ => false,
     });
@@ -1401,7 +1403,7 @@ mod tests {
     fn unanswered_prompt_matches_typescript_rules() {
         assert_eq!(unanswered_prompt(&[]), None);
         assert_eq!(unanswered_prompt(&[user("msg_1", "hello")]).map(|m| m.id.0), Some("msg_1".into()));
-        // Reasoning and blank text do not count as an answer.
+        // Reasoning counts as an answer: taking the prompt back would delete the thinking.
         let reasoning_only = [
             user("msg_1", "hello"),
             assistant(
@@ -1409,7 +1411,13 @@ mod tests {
                 json!([{ "type": "reasoning", "text": "thinking" }, { "type": "text", "text": " \n " }]),
             ),
         ];
-        assert_eq!(unanswered_prompt(&reasoning_only).map(|m| m.id.0), Some("msg_1".into()));
+        assert_eq!(unanswered_prompt(&reasoning_only), None);
+        // Blank reasoning and blank text do not count as an answer.
+        let blank_reasoning = [
+            user("msg_1", "hello"),
+            assistant("msg_2", json!([{ "type": "reasoning", "text": " " }, { "type": "text", "text": " \n " }])),
+        ];
+        assert_eq!(unanswered_prompt(&blank_reasoning).map(|m| m.id.0), Some("msg_1".into()));
         // Non-empty text or a tool call counts as an answer.
         let answered_text = [user("msg_1", "hello"), assistant("msg_2", json!([{ "type": "text", "text": "hi" }]))];
         assert_eq!(unanswered_prompt(&answered_text), None);
