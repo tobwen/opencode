@@ -229,7 +229,7 @@ fn run(tui: &Tui, prompt: &Rc<Inner>, delivery: SessionInboxDelivery) -> bool {
     match (mode, command) {
         (Mode::Shell, _) => {
             let client = tui.data.client().clone();
-            let input = SessionShellInput { session_id: target.clone(), id: None, command: text };
+            let input = SessionShellInput { session_id: target.clone(), id: None, command: text, hidden: None };
             let interrupted = tui.prompt.interrupted(&target);
             tui.app.spawn(
                 async move {

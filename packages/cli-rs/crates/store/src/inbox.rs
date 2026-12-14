@@ -45,6 +45,7 @@ impl InboxExt for SessionInboxInfo {
             Self::User(item) => item.delivery = delivery,
             Self::Synthetic(item) => item.delivery = delivery,
             Self::Compaction(item) => item.delivery = delivery,
+            Self::Wait(item) => item.delivery = delivery,
             Self::Move(item) => item.delivery = delivery,
             Self::Unknown(value) => {
                 if let Some(object) = value.as_object_mut() {

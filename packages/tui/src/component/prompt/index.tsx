@@ -454,9 +454,10 @@ export function Prompt(props: PromptProps) {
   }
 
   const restorePrompt = usePromptRestore()
-  // Interrupting before the model has answered with text or a tool call takes the prompt back, as /undo does: the
-  // likeliest reason to stop that early is to reword what was just sent. A draft or a pending prompt means the user
-  // has moved on to something else, so those keep the plain interrupt.
+  // Interrupting before the model has produced text, reasoning or a tool call takes the prompt back, as /undo does:
+  // the likeliest reason to stop that early is to reword what was just sent. Once thinking has started, taking the
+  // prompt back would commit a revert and delete that thinking, so it keeps the plain interrupt. A draft or a
+  // pending prompt means the user has moved on to something else, so those keep the plain interrupt too.
   async function interrupt(sessionID: string) {
     const takeBack = !store.prompt.text.trim() && data.session.pending.list(sessionID).length === 0
     const result = await client.api.session.interrupt({ sessionID, resume: true })
@@ -473,7 +474,11 @@ export function Prompt(props: PromptProps) {
       if (item.type === "shell" || item.type === "compaction" || item.type === "synthetic") return true
       return (
         item.type === "assistant" &&
-        item.content.some((part) => part.type === "tool" || (part.type === "text" && part.text.trim()))
+        item.content.some(
+          (part) =>
+            part.type === "tool" ||
+            ((part.type === "text" || part.type === "reasoning") && part.text.trim()),
+        )
       )
     })
     if (answered) return

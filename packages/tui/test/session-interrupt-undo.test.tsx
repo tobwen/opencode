@@ -74,8 +74,8 @@ async function interrupt(input: { content: unknown[]; draft?: string }) {
 // How many times the frame shows the prompt: once in the transcript, twice once it is also back in the composer.
 const shown = (frame: string) => frame.split(ask.text).length - 1
 
-test("interrupting before the model answers with text or a tool call takes the prompt back", async () => {
-  await using app = await interrupt({ content: [{ type: "reasoning", text: "Thinking it over" }] })
+test("interrupting before the model produces text, reasoning or a tool call takes the prompt back", async () => {
+  await using app = await interrupt({ content: [] })
 
   await app.waitForFrame((frame) => shown(frame) === 2)
   await app.waitForFrame(() => app.calls.length === 4)
@@ -84,6 +84,11 @@ test("interrupting before the model answers with text or a tool call takes the p
 
 test.each([
   ["after the model answered", { content: [{ type: "text", text: "Here you go" }] }, [INTERRUPT, WAIT]],
+  [
+    "after the model started thinking",
+    { content: [{ type: "reasoning", text: "Thinking it over" }] },
+    [INTERRUPT, WAIT],
+  ],
   ["with a draft in the composer", { content: [], draft: "something else" }, [INTERRUPT]],
 ])(
   "interrupting %s only interrupts",
