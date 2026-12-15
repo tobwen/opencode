@@ -119,8 +119,16 @@ test.each([false, true])(
   },
 )
 
-test("--continue with empty history keeps the startup prompt on home without creating a session", async () => {
-  const run = await openContinue({ continue: true, prompt: "EMPTY_PROMPT" })
+test("--continue with empty history opens a fresh session for the startup prompt", async () => {
+  const run = await openContinue({ continue: true, prompt: "EMPTY_PROMPT" }, (url, request) => {
+    if (url.pathname === "/api/session" && request.method === "GET") return json({ data: [], cursor: {} })
+    if (/^\/api\/session\/ses_[^/]+\/(message|inbox|permission)$/.test(url.pathname))
+      return json({ data: [], cursor: {} })
+    if (/^\/api\/session\/ses_[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
+    if (/^\/api\/session\/ses_[^/]+\/prompt$/.test(url.pathname) && request.method === "POST")
+      return json({ data: {} })
+    return undefined
+  })
   await using setup = run.setup
 
   await setup.ready
@@ -128,7 +136,7 @@ test("--continue with empty history keeps the startup prompt on home without cre
   expect(frame).not.toContain("Unexpected server error")
   expect(frame).not.toContain("Session not found")
   expect(run.invalid).toEqual([])
-  expect(run.created()).toBe(0)
+  expect(run.created()).toBe(1)
 })
 
 test.each(["list", "fork"] as const)(
