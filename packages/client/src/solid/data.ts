@@ -2086,16 +2086,19 @@ export function createData(config: CreateDataInput) {
           status === "running" ? [sessionID] : [],
         )
       },
-      // Inputs are the pending user and synthetic items; compactions are control items.
+      // Inputs are the pending user and synthetic items; compaction and wait are control items the runner
+      // handles itself, so they must not show up as prompt input (phantom IDs in queue-end checks).
       input: {
         list(sessionID: string) {
           return (store.session.pending[sessionID] ?? []).flatMap((item) =>
-            item.type === "compaction" ? [] : [item.id],
+            item.type === "compaction" || item.type === "wait" ? [] : [item.id],
           )
         },
         has(sessionID: string, inboxID: string) {
           return (
-            store.session.pending[sessionID]?.some((item) => item.id === inboxID && item.type !== "compaction") ?? false
+            store.session.pending[sessionID]?.some(
+              (item) => item.id === inboxID && item.type !== "compaction" && item.type !== "wait",
+            ) ?? false
           )
         },
       },
@@ -2209,7 +2212,7 @@ export function createData(config: CreateDataInput) {
         sync.complete(`session.permission:${id}`)
         sync.complete(`session.form:${id}:`)
         anchored.add(id)
-        return { id, commit: () => ensureAdmitted(id) }
+        return { id }
       },
       /** Creates an admitted session on the server; a no-op for any other session. */
       ensure: ensureAdmitted,

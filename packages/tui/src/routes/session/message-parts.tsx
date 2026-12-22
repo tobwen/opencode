@@ -160,6 +160,9 @@ export function ReasoningBody(props: { content: string; streaming: boolean; sour
 // address of the item. Stored text, the prompt cache and what the model sees stay as is.
 // A fenced block keeps its own text untouched: a line that looks like a tag there is content.
 function withoutSectionTags(text: string) {
+  // Fast path: this runs on every streaming delta, and a tag can only appear where a section sign is.
+  // Without one the line work below cannot change anything, so skip the split/regex/join entirely.
+  if (!text.includes("\u00a7")) return text
   let fence = ""
   return text
     .split("\n")

@@ -460,12 +460,26 @@ export function Prompt(props: PromptProps) {
   // pending prompt means the user has moved on to something else, so those keep the plain interrupt too.
   async function interrupt(sessionID: string) {
     const takeBack = !store.prompt.text.trim() && data.session.pending.list(sessionID).length === 0
+    // The take-back target is the last user message as of this key press. Capturing it now matters: the wait
+    // below takes time, and a prompt sent meanwhile must not become the message that gets reverted.
+    const targetID = takeBack
+      ? data.session.message
+          .list(sessionID)
+          .slice()
+          .reverse()
+          .find((message) => message.type === "user")?.id
+      : undefined
     const result = await client.api.session.interrupt({ sessionID, resume: true })
     // A repeated press finds the execution already stopping and reports nothing interrupted.
-    if (!takeBack || !result.interrupted) return
+    if (!takeBack || !result.interrupted || !targetID) return
     await client.api.experimental.session.wait({ sessionID })
     const messages = data.session.message.list(sessionID)
-    const index = messages.findLastIndex((message) => message.type === "user")
+    const index = messages.findIndex((message) => message.id === targetID)
+    if (index < 0) return
+    // The user sent something newer while the interrupt settled: that prompt is theirs now, not the take-back's.
+    if (messages.slice(index + 1).some((message) => message.type === "user")) return
+    // The user started typing meanwhile: their draft stays untouched instead of being overwritten below.
+    if (store.prompt.text.trim()) return
     const message = messages[index]
     if (message?.type !== "user") return
     // A shell command, a compaction and a synthetic prompt each start a run of their own, so the one just stopped
@@ -1587,13 +1601,9 @@ export function Prompt(props: PromptProps) {
       )
     } else {
       move.startSubmit()
-      // The first prompt of an admitted session creates it on the server; a failure
-      // keeps the session and the text so the next submit retries.
-      if (
-        data.session.isAdmitted(target) &&
-        !(await attempt("Creating a session failed", () => data.session.ensure(target)))
-      )
-        return true
+      // The first prompt of an admitted session creates it on the server inside prepareAgent below (a failure
+      // there keeps the session and the text so the next submit retries); ensuring it here as well would only
+      // make the reader verify that both calls share one request.
       if (!(await attempt("Failed to prepare session", prepareAgent))) return true
       // Revert must settle before optimistic admission: its committed echo
       // splices every local row at or after the boundary, which would include

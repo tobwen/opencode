@@ -163,6 +163,7 @@ export function createSessionRows(
       () =>
         data.session.pending.list(sessionID()).flatMap((item) => {
           if (item.type === "compaction") return [`${item.id}:compaction`]
+          if (item.type === "wait") return [`${item.id}:wait`]
           if (item.type === "user" && item.delivery === "queue") return [`${item.id}:queue`]
           return []
         }),

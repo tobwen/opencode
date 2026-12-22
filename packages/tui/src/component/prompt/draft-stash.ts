@@ -19,6 +19,16 @@ export function saveDraft(sessionID: string | undefined, entry: DraftEntry) {
   byTab.set(sessionID, entry)
 }
 
+/**
+ * Forgets a deleted session's draft and its redo record. Both maps live for the process lifetime keyed by
+ * session ID, so without this every deleted tab leaks its draft (media bytes included) forever.
+ */
+export function forgetDraft(sessionID: string | undefined) {
+  if (!sessionID) return
+  byTab.delete(sessionID)
+  restored.delete(sessionID)
+}
+
 // Prompts an undo or revert appended, oldest first, so redo can take them back while keeping
 // whatever was typed after them.
 const restored = new Map<string, { prompt: PromptInfo; at: number }[]>()
@@ -30,10 +40,6 @@ export function sessionComposer(sessionID: string | undefined) {
   return composers.get(sessionID)
 }
 
-/** The stashed draft text of a tab, read without consuming the draft. */
-export function stashedPromptText(sessionID: string | undefined) {
-  return byTab.get(sessionID)?.prompt.text
-}
 
 /** The stashed draft of a tab, read without consuming it; carries the pasted parts the text only names. */
 export function stashedPrompt(sessionID: string | undefined) {

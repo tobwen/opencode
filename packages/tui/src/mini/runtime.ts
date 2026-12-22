@@ -23,7 +23,7 @@ import {
 } from "./runtime.boot"
 import { createRuntimeLifecycle } from "./runtime.lifecycle"
 import { restoredPromptInput, type ProjectedPrompt } from "../prompt/codec"
-import { createMediaCache } from "../util/media"
+import { createMediaCache, isMissingMedia } from "../util/media"
 import type { PromptInfo } from "../prompt/history"
 import { cycleVariant, formatModelLabel, resolveVariant } from "./variant.shared"
 import { verbosityPreset } from "./verbosity"
@@ -428,9 +428,17 @@ async function runInteractiveRuntime(input: RunRuntimeInput, deps: RunRuntimeDep
       },
       restore: async (payload) => {
         // The queued payload carries the same fields as a projected prompt, only typed loosely at this boundary.
+        // Like the classic restore: a media file the server no longer has is left out (and counted here), but
+        // any other read failure rejects — swallowing it would silently drop an image that may still exist.
+        let missing = 0
         const prompt = await restoredPromptInput(payload as unknown as ProjectedPrompt, (uri) =>
-          media.read(uri).catch(() => undefined),
+          media.read(uri).catch((error) => {
+            if (!isMissingMedia(error)) throw error
+            missing++
+            return undefined
+          }),
         )
+        if (missing) log?.write("restore.missing-media", { count: missing })
         return { ...prompt, pasted: [] } as PromptInfo
       },
     },

@@ -3,7 +3,7 @@ import { createComposerApi, createPluginContext, type Registry, type usePluginHo
 import {
   registerComposer,
   saveDraft,
-  stashedPromptText,
+  stashedPrompt,
   takeDraft,
 } from "../src/component/prompt/draft-stash"
 import { emptyPrompt } from "../src/prompt/history"
@@ -108,7 +108,7 @@ test("a session without a mounted tab receives text in its stashed draft", () =>
   // No tab shows this session: the text waits in the draft the tab restores on mount.
   expect(api.append(sessionID, "snippet")).toBe(false)
   expect(api.current(sessionID)).toBe("snippet")
-  expect(stashedPromptText(sessionID)).toBe("snippet")
+  expect(stashedPrompt(sessionID)?.text).toBe("snippet")
   // Reading the draft does not consume it.
   expect(takeDraft(sessionID)?.prompt.text).toBe("snippet")
 

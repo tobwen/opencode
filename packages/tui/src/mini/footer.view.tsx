@@ -443,11 +443,9 @@ export function RunFooterView(props: RunFooterViewProps) {
   const [revertStaged, setRevertStaged] = createSignal(false)
   const pendingPromptEdit = props.onPendingEdit
     ? createPendingEdit({
-        inbox: {
-          list: () => props.onPendingEdit!.list(),
-          cancel: (inboxID) => props.onPendingEdit!.cancel(inboxID),
-          setDelivery: (inboxID, delivery) => props.onPendingEdit!.setDelivery(inboxID, delivery),
-        },
+        list: () => props.onPendingEdit!.list(),
+        cancel: (inboxID) => props.onPendingEdit!.cancel(inboxID),
+        setDelivery: (inboxID, delivery) => props.onPendingEdit!.setDelivery(inboxID, delivery),
         hold: (input) => props.onPendingEdit!.hold(input),
         admit: (payload) => props.onPendingEdit!.admit(payload),
         notify: (message) => props.onStatus(message),
@@ -502,6 +500,9 @@ export function RunFooterView(props: RunFooterViewProps) {
   onCleanup(() => {
     const state = pendingPromptEdit?.editing()
     if (state) props.onStatus("pending prompt edit discarded")
+    // Leaving the session must also release the server hold, or delivery of the queued original stalls
+    // until its five-minute timeout.
+    pendingPromptEdit?.dispose()
   })
   const composer = createPromptState({
     directory: props.directory,

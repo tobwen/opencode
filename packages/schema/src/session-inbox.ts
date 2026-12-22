@@ -110,12 +110,6 @@ export const Compaction = Schema.Struct({ ...Enqueued, ...CompactionItem.fields 
 export interface Wait extends Schema.Schema.Type<typeof Wait> {}
 export const Wait = Schema.Struct({ ...Enqueued, ...WaitItem.fields }).annotate({ identifier: "Session.Inbox.Wait" })
 
-/** A control item: consumed by the runner, never turned into a message. */
-export const Control = Schema.Union([Compaction, Wait]).pipe(
-  Schema.toTaggedUnion("type"),
-  Schema.annotate({ identifier: "Session.Inbox.Control" }),
-)
-export type Control = typeof Control.Type
 
 export interface Move extends Schema.Schema.Type<typeof Move> {}
 export const Move = Schema.Struct({ ...Enqueued, ...MoveItem.fields }).annotate({ identifier: "Session.Inbox.Move" })

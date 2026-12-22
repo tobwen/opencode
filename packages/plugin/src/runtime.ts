@@ -22,8 +22,6 @@ const COLLAPSED_FALLBACK = "\u25ba"
 export function replaceCollapsedGlyph(source: string) {
   return source
     .replaceAll(COLLAPSED, COLLAPSED_FALLBACK)
-    .replace(/\\u\{25b6\}/gi, "\\u{25BA}")
-    .replace(/\\u25b6/gi, "\\u25BA")
 }
 
 export function ensurePluginRuntime() {

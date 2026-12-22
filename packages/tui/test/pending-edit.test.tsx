@@ -19,16 +19,14 @@ function harness(
   let composerText = ""
   let parked: PromptInfo | undefined
   const pendingEdit = createPendingEdit({
-    inbox: {
-      list: async () =>
-        items.map((item) => ({ id: item.id, type: "user", delivery: item.delivery, payload: item.payload })),
-      cancel: async (inboxID) => {
-        cancels.push(inboxID)
-      },
-      setDelivery: async (inboxID, delivery) => {
-        if (input?.failDelivery) throw input.failDelivery
-        deliveries.push({ id: inboxID, delivery })
-      },
+    list: async () =>
+      items.map((item) => ({ id: item.id, type: "user", delivery: item.delivery, payload: item.payload })),
+    cancel: async (inboxID) => {
+      cancels.push(inboxID)
+    },
+    setDelivery: async (inboxID, delivery) => {
+      if (input?.failDelivery) throw input.failDelivery
+      deliveries.push({ id: inboxID, delivery })
     },
     hold: async ({ held }) => {
       if (input?.failHold) throw input.failHold

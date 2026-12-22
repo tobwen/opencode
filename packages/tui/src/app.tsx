@@ -738,10 +738,18 @@ function App() {
   // locally and the first prompt creates it. A session the user opens and leaves
   // without using therefore leaves nothing behind in the database.
   function startSession(target: LocationRef, id?: string) {
-    // An unused session is already waiting: reuse it instead of opening another
-    // empty tab next to it.
-    const unused = id ? undefined : data.session.admitted()[0]
-    if (unused) return { id: unused, commit: () => data.session.ensure(unused) }
+    // An unused session is already waiting: reuse it instead of opening another empty tab next to it. Only
+    // one at the target location qualifies — an admitted session belongs to the directory it was opened in,
+    // and navigating to it as if it were in the target's would misplace the new session.
+    const unused = id
+      ? undefined
+      : data.session.admitted().find((candidate) => {
+          const info = data.session.get(candidate)
+          if (!info) return false
+          const location = info.location as LocationRef
+          return location.directory === target.directory && location.workspaceID === target.workspaceID
+        })
+    if (unused) return { id: unused }
     const agent = local.agent.current()
     const model = local.model.current()
     return data.session.admit({
@@ -778,7 +786,11 @@ function App() {
       // A named session the server does not have is created with the first prompt,
       // but the user should know the id was not found.
       if (args.sessionMissing && args.newSessionID)
-        toast.show({ variant: "error", message: `Session not found: ${args.newSessionID}`, duration: 5000 })
+        toast.show({
+          variant: "error",
+          message: `Session not found: ${args.newSessionID} (it will be created with the first prompt)`,
+          duration: 5000,
+        })
     })
   })
 

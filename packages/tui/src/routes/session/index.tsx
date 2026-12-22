@@ -429,7 +429,11 @@ export function Session(props: {
         // An unused session has no server row by design, so there is nothing to report.
         // A session that was known and is gone is a real error the user should see.
         if (!data.session.isAdmitted(sessionID))
-          toast.show({ message: `Session not found: ${sessionID}`, variant: "error", duration: 5000 })
+          toast.show({
+            message: `Session not found: ${sessionID} — check the ID or start a new session`,
+            variant: "error",
+            duration: 5000,
+          })
         sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
         return
       }
@@ -477,11 +481,9 @@ export function Session(props: {
     r.set(route.prompt)
   }
   const pendingEdit = createPendingEdit({
-    inbox: {
-      list: () => client.api.session.inbox.list({ sessionID }),
-      cancel: (inboxID) => client.api.session.inbox.cancel({ sessionID, inboxID }),
-      setDelivery: (inboxID, delivery) => client.api.session.inbox.update({ sessionID, inboxID, delivery }),
-    },
+    list: () => client.api.session.inbox.list({ sessionID }),
+    cancel: (inboxID) => client.api.session.inbox.cancel({ sessionID, inboxID }),
+    setDelivery: (inboxID, delivery) => client.api.session.inbox.update({ sessionID, inboxID, delivery }),
     hold: (input) => client.api.session.inbox.hold({ sessionID, ...input }),
     admit: (payload) => data.session.prompt(payload as Parameters<typeof data.session.prompt>[0]),
     notify: (message, variant) =>
@@ -512,9 +514,11 @@ export function Session(props: {
   })
   // Leaving the session abandons the edit: the queued original stays, and the draft map gets back what the
   // composer held before the edit (the child Prompt already stashed the edited text; this rollback wins).
+  // dispose() also releases the server hold, or delivery of the queued original stalls until its timeout.
   onCleanup(() => {
     const state = pendingEdit.editing()
     if (state) saveDraft(sessionID, { prompt: state.stash, cursor: Infinity })
+    pendingEdit.dispose()
   })
   // While an edit is armed, ctrl+g cancels it (the same key that starts one in the queue dialog).
   Keymap.createLayer(() => ({
