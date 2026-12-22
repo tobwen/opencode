@@ -9,7 +9,15 @@ const info = (text: string): PromptInfo => ({ text, files: [], agents: [], skill
 /** A fake session backend recording every inbox call and admission, with a scriptable composer. */
 function harness(
   items: PendingItem[],
-  input?: { revert?: boolean; failAdmit?: Error; failDelivery?: Error; failHold?: Error; dropOnAdmit?: boolean },
+  input?: {
+    revert?: boolean
+    failAdmit?: Error
+    failDelivery?: Error
+    failHold?: Error
+    failRestore?: Error
+    dropOnAdmit?: boolean
+    admitGate?: Promise<void>
+  },
 ) {
   const cancels: string[] = []
   const deliveries: Array<{ id: string; delivery: string }> = []
@@ -18,6 +26,8 @@ function harness(
   const holds: boolean[] = []
   let composerText = ""
   let parked: PromptInfo | undefined
+  let admitEnteredResolve: () => void = () => {}
+  const admitEntered = new Promise<void>((resolve) => (admitEnteredResolve = resolve))
   const pendingEdit = createPendingEdit({
     list: async () =>
       items.map((item) => ({ id: item.id, type: "user", delivery: item.delivery, payload: item.payload })),
@@ -33,6 +43,8 @@ function harness(
       holds.push(held)
     },
     admit: async (payload) => {
+      admitEnteredResolve()
+      if (input?.admitGate) await input.admitGate
       if (input?.failAdmit) throw input.failAdmit
       admitted.push(payload)
       // Simulates the model taking the edited original between the admission and the withdrawal.
@@ -52,7 +64,10 @@ function harness(
       parked = value
     },
     pending: () => items,
-    restorePrompt: async (payload) => info(payload.text),
+    restorePrompt: async (payload) => {
+      if (input?.failRestore) throw input.failRestore
+      return info(payload.text)
+    },
     localServer: () => false,
     // No TUI media copies in the test, so every kept file is a source for the server.
     mediaDirectory: () => "",
@@ -70,6 +85,7 @@ function harness(
       composerText = text
     },
     parked,
+    admitEntered,
   }
 }
 
@@ -232,3 +248,35 @@ test("an emptied pending prompt is withdrawn instead of queued empty", async () 
   expect(app.pendingEdit.editing()).toBeUndefined()
   expect(app.holds).toEqual([true, false])
 }, 20000)
+
+test("a failed restore releases the hold and leaves the composer untouched", async () => {
+  const app = harness([steered], { failRestore: new Error("media unreadable") })
+  expect(await app.pendingEdit.start({ ...steered })).toBe(false)
+  // Hold taken, then given back: the prompt must not stay blocked until its timeout.
+  expect(app.holds).toEqual([true, false])
+  expect(app.pendingEdit.editing()).toBeUndefined()
+  expect(app.composer()).toBe("")
+  expect(app.notices.some((notice) => notice.includes("failed to load"))).toBe(true)
+})
+
+test("cancelling during a replacement withdraws the copies and leaves the originals queued", async () => {
+  const gate = Promise.withResolvers<void>()
+  const app = harness([steered, queued], { admitGate: gate.promise })
+  await app.pendingEdit.start({ ...steered })
+  app.type("Steered ask, edited")
+  const submitted = app.pendingEdit.submit({
+    mode: "normal",
+    text: "Steered ask, edited",
+    expand: () => "Steered ask, edited",
+  })
+  await app.admitEntered
+  app.pendingEdit.cancel()
+  gate.resolve()
+  await submitted
+
+  // The admitted copy is withdrawn again; the originals were never touched.
+  expect(app.admitted).toHaveLength(1)
+  expect(app.cancels).toEqual([app.admitted[0]?.id])
+  expect(app.pendingEdit.editing()).toBeUndefined()
+  expect(app.composer()).toBe("")
+})

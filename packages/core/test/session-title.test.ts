@@ -834,3 +834,47 @@ it.effect("retries a failed title attempt on the next turn", () =>
     expect(SessionTitle.failedFor(sessionID)).toBe(false)
   }),
 )
+
+it.effect("a failed attempt does not overwrite a manual rename on the next turn", () =>
+  Effect.gen(function* () {
+    titleStream = () =>
+      requests.length === 1 ? Stream.fail(providerRejected({ message: "Provider unavailable" })) : successfulTitle()
+    yield* enableTitleAgent
+    const sessionID = Session.ID.make("ses_title_retry_after_rename")
+    yield* insertSession(sessionID)
+    yield* prompt(sessionID, "Name me, then I will rename myself")
+
+    const title = yield* SessionTitle.Service
+    const store = yield* SessionStore.Service
+    const bus = yield* Bus.Service
+    yield* title.generate(sessionID)
+    expect(SessionTitle.failedFor(sessionID)).toBe(true)
+
+    // The user names the session while the retry is still pending.
+    yield* bus.publish(SessionEvent.Renamed, { sessionID, title: "My title" })
+    expect((yield* store.get(sessionID))?.title).toBe("My title")
+
+    // The pending retry must stand down instead of regenerating over the user's title.
+    yield* title.generate(sessionID)
+    expect(requests).toHaveLength(1)
+    expect((yield* store.get(sessionID))?.title).toBe("My title")
+    expect(SessionTitle.failedFor(sessionID)).toBe(false)
+  }),
+)
+
+it.effect("forgetting a session clears its failed title retry", () =>
+  Effect.gen(function* () {
+    titleStream = () => Stream.fail(providerRejected({ message: "Provider unavailable" }))
+    yield* enableTitleAgent
+    const sessionID = Session.ID.make("ses_title_forget_failed")
+    yield* insertSession(sessionID)
+    yield* prompt(sessionID, "Name me")
+
+    const title = yield* SessionTitle.Service
+    yield* title.generate(sessionID)
+    expect(SessionTitle.failedFor(sessionID)).toBe(true)
+
+    SessionTitle.forget(sessionID)
+    expect(SessionTitle.failedFor(sessionID)).toBe(false)
+  }),
+)

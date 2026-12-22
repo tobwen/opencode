@@ -5794,6 +5794,30 @@ describe("SessionRunnerLLM", () => {
     expect(s.sessionInbox.held(sessionID)).toBe(false)
   })
 
+  scenario("a hold on a later steer does not stall the boundary that delivers the first one", function* (s) {
+    const first = yield* s.admit("First steer")
+    const second = yield* s.admit("Second steer")
+    yield* s.sessionInbox.hold(sessionID, second.id, "steer")
+    // Only the first promotable item decides this boundary; holding the second must not stall it.
+    yield* s.sessionInbox.awaitHold(sessionID, "steer").pipe(Effect.timeout("100 millis"))
+    yield* s.sessionInbox.release(sessionID, second.id)
+    expect(s.sessionInbox.heldItem(sessionID, first.id)).toBe(false)
+  })
+
+  scenario("the hold timeout drops only the waited scope, foreign holds survive", function* (s) {
+    const admitted = yield* s.admit("Edit me")
+    const foreignID = SessionMessage.ID.create()
+    yield* s.sessionInbox.hold(sessionID, admitted.id, "steer")
+    yield* s.sessionInbox.hold(sessionID, foreignID, "queue")
+    yield* s.sessionInbox.awaitHold(sessionID, "steer").pipe(Effect.forkChild)
+    yield* TestClock.adjust("5 minutes")
+    yield* TestClock.adjust("1 second")
+    // The steer hold this boundary waited on is dropped; the unrelated queue edit keeps its hold.
+    expect(s.sessionInbox.heldItem(sessionID, admitted.id)).toBe(false)
+    expect(s.sessionInbox.heldItem(sessionID, foreignID)).toBe(true)
+    yield* s.sessionInbox.releaseAll(sessionID)
+  })
+
   scenario("a wait pause starts at the next boundary and then holds for its full duration", function* (s) {
     const pauses = yield* SessionPause.Service
     yield* pauses.pause(sessionID, 30)
@@ -5882,6 +5906,31 @@ describe("SessionRunnerLLM", () => {
 
   // A wait that is already counting down must not outlive an interrupt or a removal: the runner
   // holds it inside an uninterruptible mask, so only dropping the deadline ends it before the cap.
+  // Regression: replacing a running pause must not admit a second wait item. The restarted countdown
+  // runs once, then the prompt runs exactly once, and nothing stays queued afterwards.
+  scenario("a wait replacing a running pause counts down once and runs the prompt once", function* (s) {
+    yield* s.session.pauseSession({ sessionID, seconds: 0 })
+    yield* s.session.pauseSession({ sessionID, seconds: 30 })
+    yield* s.admit("After the replaced wait")
+    yield* s.llm.push(TestLLM.text("Done", "text-after-replaced-wait"))
+
+    const run = yield* s.resume.pipe(Effect.forkChild)
+    // Let the boundary consume the armed 30s wait and start counting.
+    yield* TestClock.adjust("5 seconds")
+    expect(s.requests).toHaveLength(0)
+
+    // Replace it mid-countdown with 10s: the old deadline and any queued copy must be gone.
+    yield* s.session.pauseSession({ sessionID, seconds: 10 })
+    yield* TestClock.adjust("9 seconds")
+    expect(s.requests).toHaveLength(0)
+    yield* TestClock.adjust("2 seconds")
+    yield* Fiber.join(run)
+
+    expect(s.requests).toHaveLength(1)
+    expect(userTexts(s.requests[0]!)).toEqual(["After the replaced wait"])
+    expect(yield* s.inbox).toEqual([])
+  })
+
   scenario("an interrupt ends a running wait instead of holding until its deadline", function* (s) {
     const pauses = yield* SessionPause.Service
     const started = yield* Queue.unbounded<void>()

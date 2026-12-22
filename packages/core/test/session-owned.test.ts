@@ -587,6 +587,60 @@ describe("Session-owned handles", () => {
     }),
   )
 
+  // A hidden shell notice reaches the user but must never reach the model: both the completed and the
+  // failed-to-start synthetic carry `hidden: true` and fenced text, because the runner drops hidden
+  // synthetics from requests and compaction. Without this a leak would go unnoticed by every test.
+  it.live("marks hidden shell outcomes hidden in the inbox, on success and on start failure", () =>
+    Effect.gen(function* () {
+      const started = Info.make({
+        id: ID.make("sh_hidden"),
+        command: "echo secret",
+        cwd: source.directory,
+        shell: "sh",
+        file: "/project/shell.out",
+        status: "running",
+        metadata: { sessionID },
+        time: { started: 0 },
+      })
+      const done = { info: Info.make({ ...started, status: "exited", exit: 0, time: { started: 0, completed: 1 } }), capture: { output: "secret", truncated: false } }
+      let fail = false
+      const fixture = yield* setup({
+        shell: Layer.mock(Shell.Service, {
+          handoffPrepared: () => false,
+          create: () => (fail ? Effect.fail(new Error("no shell available")) : Effect.succeed(started)),
+          result: () => Effect.succeed(done),
+          output: () => Effect.succeed(Output.make({ output: "secret", cursor: 6, size: 6, truncated: false })),
+        }),
+      })
+      const handle = fixture.sessions.forSession(sessionID)
+
+      yield* handle.shell({ command: "echo secret", hidden: true })
+      expect(yield* handle.inbox()).toMatchObject([
+        {
+          type: "synthetic",
+          payload: {
+            text: expect.stringContaining("```"),
+            metadata: { source: "shell", state: "completed", hidden: true },
+          },
+        },
+      ])
+
+      fail = true
+      yield* handle.shell({ command: "echo secret", hidden: true }).pipe(Effect.exit)
+      const inbox = yield* handle.inbox()
+      expect(inbox).toMatchObject([
+        {},
+        {
+          type: "synthetic",
+          payload: {
+            text: expect.stringContaining("```"),
+            metadata: { source: "shell", state: "error", hidden: true },
+          },
+        },
+      ])
+    }),
+  )
+
   it.live("mutates only this handle's pending inbox and preserves public conflict tags", () =>
     Effect.gen(function* () {
       const fixture = yield* setup()

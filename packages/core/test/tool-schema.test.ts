@@ -571,3 +571,36 @@ test("an output union reaches the provider as one documented type", () => {
   expect(schema.oneOf).toBeUndefined()
   expect(schema.type).toBe("object")
 })
+
+// The motivating gateway case: one output shape per variant type, several types in total.
+test("an output union of several types documents every type without anyOf", () => {
+  const tool = {
+    name: "multi",
+    description: "Multi-type union output",
+    input: undefined,
+    output: Schema.Union([Schema.String, Schema.Number]),
+    execute: () => Effect.succeed({ content: "unused" }),
+  } as unknown as Info
+
+  const schema = definition(tool).outputSchema as Record<string, unknown>
+  expect(schema.anyOf).toBeUndefined()
+  expect(schema.oneOf).toBeUndefined()
+  expect(schema.type).toEqual(["string", "number"])
+})
+
+test("an output union resolves named variants, including escaped definition names", () => {
+  // The identifier contains a slash, so its $ref escapes it as ~1: resolving the variant only works
+  // when the escape is undone before looking the definition up.
+  const named = Schema.String.annotate({ identifier: "output/type" })
+  const tool = {
+    name: "named",
+    description: "Named-variant union output",
+    input: undefined,
+    output: Schema.Union([named, Schema.Struct({ ok: Schema.Boolean })]),
+    execute: () => Effect.succeed({ content: "unused" }),
+  } as unknown as Info
+
+  const schema = definition(tool).outputSchema as Record<string, unknown>
+  expect(schema.anyOf).toBeUndefined()
+  expect(schema.type).toEqual(["string", "object"])
+})

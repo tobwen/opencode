@@ -80,9 +80,6 @@ export const layer = Layer.effect(
     // Location layers are rebuilt; remove the projector with this layer so it does not outlive it.
     const unproject = yield* bus.project(SessionEvent.Renamed, (event) =>
       Effect.sync(() => {
-        // Any rename ends the retry: the session has a title now, whether the user set it or a generation
-        // just published it (that path already cleared the flag, so deleting again is a no-op there).
-        failed.delete(event.data.sessionID)
         inFlight.get(event.data.sessionID)?.forEach((watch) => {
           watch.renamed = true
         })
@@ -179,6 +176,13 @@ export const layer = Layer.effect(
         return
       }
       const currentTitle = session.title && !isUntitled(session) ? session.title : undefined
+      // A retry left over from a failed attempt must not overwrite a title set since: the user renamed the
+      // session after the failure, so this attempt is no longer a retry but a regeneration nobody asked for.
+      // (An explicit regeneration has no failed flag set and still runs.)
+      if (currentTitle && failed.has(sessionID)) {
+        failed.delete(sessionID)
+        return
+      }
       const text = currentTitle
         ? yield* store.context(session.id).pipe(
             Effect.map((messages) => {

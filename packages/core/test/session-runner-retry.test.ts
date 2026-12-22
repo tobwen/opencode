@@ -119,6 +119,32 @@ describe("SessionRunnerRetry.policy", () => {
     }),
   )
 
+  // A non-finite raise must not poison the budget: Math.max(x, NaN) is NaN and every `attempt >= NaN` is
+  // false, which would retry forever. The default allowance has to survive such a hook unchanged.
+  it.effect("ignores a NaN budget raise", () =>
+    Effect.gen(function* () {
+      expect(yield* decisions(internal, 11, raise(Number.NaN))).toEqual([...Array(10).fill(true), false])
+    }),
+  )
+
+  it.effect("ignores an infinite budget raise", () =>
+    Effect.gen(function* () {
+      expect(yield* decisions(internal, 11, raise(Number.POSITIVE_INFINITY))).toEqual([...Array(10).fill(true), false])
+    }),
+  )
+
+  it.effect("carries the effective budget on the decision", () =>
+    Effect.gen(function* () {
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_retry"))
+      const plain = yield* policy(input(internal))
+      expect(plain.retry ? plain.budget : undefined).toBe(10)
+      const raised = yield* policy(input(internal, raise(40)))
+      expect(raised.retry ? raised.budget : undefined).toBe(40)
+      const fractional = yield* policy(input(internal, raise(40.5)))
+      expect(fractional.retry ? fractional.budget : undefined).toBe(40.5)
+    }),
+  )
+
   it.effect("keeps retrying an unreachable host for an hour with gaps of at most 30 seconds", () =>
     Effect.gen(function* () {
       const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_retry"))

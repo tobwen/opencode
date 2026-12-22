@@ -1476,4 +1476,34 @@ describe("ConfigProviderPlugin.Plugin", () => {
       expect((yield* models.get(providerID, unlisted))?.enabled).toBe(false)
     }),
   )
+
+  // An empty whitelist is a whitelist that lists nothing: it hides every model. (Not "unset", which
+  // would show the whole catalog.) This pins the semantics so a future refactor cannot flip it silently.
+  it.effect("an empty provider whitelist hides every model", () =>
+    Effect.gen(function* () {
+      const providers = yield* Provider.Service
+      const models = yield* Model.Service
+      const providerID = Provider.ID.make("custom")
+      const keep = Model.ID.make("keep")
+      yield* providers.transform((editor) => {
+        editor.models.update(providerID, keep, (model) => {
+          model.enabled = true
+        })
+      })
+      yield* addPlugin([
+        new Document({
+          type: "document",
+          info: decode({
+            providers: {
+              custom: {
+                whitelist: [],
+                models: {},
+              },
+            },
+          }),
+        }),
+      ])
+      expect((yield* models.get(providerID, keep))?.enabled).toBe(false)
+    }),
+  )
 })

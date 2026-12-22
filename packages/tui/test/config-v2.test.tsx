@@ -192,6 +192,24 @@ test("accepts a keybind left under its old queued name", () => {
   expect(parsed["pending_prompt.edit"]).toBeDefined()
 })
 
+test("migrates every renamed pending_prompt keybind, with the new name winning", () => {
+  const parsed = TuiKeybind.parse({
+    "queued_prompt.undo": "ctrl+a",
+    "queued_prompt.delete": "ctrl+b",
+    "queued_prompt.edit": "ctrl+t",
+  } as never)
+  expect(parsed["pending_prompt.undo"]).toBe("ctrl+a")
+  expect(parsed["pending_prompt.delete"]).toBe("ctrl+b")
+  expect(parsed["pending_prompt.edit"]).toBe("ctrl+t")
+
+  // When both spellings are present, the binding under the new name is the explicit one and wins.
+  const both = TuiKeybind.parse({
+    "queued_prompt.edit": "ctrl+t",
+    "pending_prompt.edit": "ctrl+y",
+  } as never)
+  expect(both["pending_prompt.edit"]).toBe("ctrl+y")
+})
+
 test("preserves migrated v1 keybind defaults", () => {
   const pairs = [
     ["app.exit", "app_exit"],
