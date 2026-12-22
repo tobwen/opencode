@@ -855,10 +855,15 @@ it.effect("a failed attempt does not overwrite a manual rename on the next turn"
     expect((yield* store.get(sessionID))?.title).toBe("My title")
 
     // The pending retry must stand down instead of regenerating over the user's title.
-    yield* title.generate(sessionID)
+    yield* title.generate(sessionID, { retry: true })
     expect(requests).toHaveLength(1)
     expect((yield* store.get(sessionID))?.title).toBe("My title")
     expect(SessionTitle.failedFor(sessionID)).toBe(false)
+
+    // An explicit regeneration (the user asked for a new title) is not a retry and still runs.
+    yield* title.generate(sessionID)
+    expect(requests).toHaveLength(2)
+    expect((yield* store.get(sessionID))?.title).toBe("Generated Title")
   }),
 )
 

@@ -141,7 +141,7 @@ describe("SessionRunnerRetry.policy", () => {
       const raised = yield* policy(input(internal, raise(40)))
       expect(raised.retry ? raised.budget : undefined).toBe(40)
       const fractional = yield* policy(input(internal, raise(40.5)))
-      expect(fractional.retry ? fractional.budget : undefined).toBe(40.5)
+      expect(fractional.retry ? fractional.budget : undefined).toBe(41)
     }),
   )
 

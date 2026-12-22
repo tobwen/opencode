@@ -5944,6 +5944,8 @@ describe("SessionRunnerLLM", () => {
       sessionID,
       item: { type: "wait", payload: { seconds: 30 }, delivery: "queue" },
     })
+    // A prompt queued behind the wait: after the interrupt it must still be pending, never promoted.
+    const behind = yield* s.session.prompt({ sessionID, text: "After the interrupted wait", delivery: "queue", resume: false })
     const run = yield* s.resume.pipe(Effect.forkChild)
     // The boundary consumed the wait item and counts down before any request.
     yield* Queue.take(started)
@@ -5952,11 +5954,12 @@ describe("SessionRunnerLLM", () => {
 
     yield* s.session.interrupt(sessionID)
     yield* TestClock.adjust("250 millis")
-    // The wait ends either by the wake-up from cancelling it or by the interrupt landing first; both end
-    // states are correct here — what matters is that no request ran and nothing stayed armed (asserted below).
-    expect(["Success", "Failure"]).toContain((yield* Fiber.await(run))._tag)
+    // The interrupt-aware path must fail this fiber (awaitDeadline resolves true, then Effect.interrupt);
+    // a fall-through to the next boundary would run the queued prompt as a model step.
+    expect((yield* Fiber.await(run))._tag).toBe("Failure")
     // 25 seconds of the deadline were still ahead, and no request ran.
     expect(s.requests).toHaveLength(0)
+    expect((yield* s.inbox).map((item) => item.id)).toEqual([behind.id])
     // The interrupt dropped the armed request too, so no later boundary starts one.
     expect(yield* pauses.start(sessionID)).toBe(undefined)
   })
@@ -5968,15 +5971,16 @@ describe("SessionRunnerLLM", () => {
       sessionID,
       item: { type: "wait", payload: { seconds: 30 }, delivery: "queue" },
     })
+    yield* s.session.prompt({ sessionID, text: "After the removed wait", delivery: "queue", resume: false })
     const run = yield* s.resume.pipe(Effect.forkChild)
     yield* TestClock.adjust("5 seconds")
     expect(s.requests).toHaveLength(0)
 
     // Without the cleanup this blocks on the drain's uninterruptible countdown for 25 more seconds.
     yield* s.session.remove(sessionID)
-    // The wait ends either by the wake-up from cancelling it or by the interrupt landing first; both end
-    // states are correct here — what matters is that no request ran and nothing stayed armed (asserted below).
-    expect(["Success", "Failure"]).toContain((yield* Fiber.await(run))._tag)
+    // Removal interrupts the execution: the waiting fiber must fail, not fall through and model the prompt.
+    expect((yield* Fiber.await(run))._tag).toBe("Failure")
+    expect(s.requests).toHaveLength(0)
     expect(yield* pauses.start(sessionID)).toBe(undefined)
   })
 
