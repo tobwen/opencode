@@ -18,6 +18,8 @@ export const Plugin = define({
   id: "opencode.config.provider",
   effect: Effect.fn(function* (ctx) {
     const config = yield* Config.Service
+    // The model transform below runs as a plain callback; this runs its log warnings with this plugin's context.
+    const runSync = Effect.runSyncWith(yield* Effect.context())
     const loaded = yield* ConfigEntryObserver.observe(
       config,
       ctx.event,
@@ -197,8 +199,17 @@ export const Plugin = define({
           hasVariants = (models.get(entry.providerID, entry.id)?.variants.length ?? 0) > 0
         }
         // Per-provider model filtering: a model is hidden when it is blacklisted, or when a whitelist exists and
-        // omits it.
+        // omits it. An ID that matches no model of this provider is most likely a typo — a mistyped whitelist
+        // entry would hide everything (nothing is listed), a mistyped blacklist entry would silently do
+        // nothing — so name the unknown IDs instead of ignoring them.
         if (item.whitelist || item.blacklist) {
+          const known = new Set<string>(models.list(providerID).map((model) => model.id))
+          for (const modelID of item.whitelist ?? [])
+            if (!known.has(modelID))
+              runSync(Effect.logWarning("provider whitelist names an unknown model", { providerID, modelID }))
+          for (const modelID of item.blacklist ?? [])
+            if (!known.has(modelID))
+              runSync(Effect.logWarning("provider blacklist names an unknown model", { providerID, modelID }))
           for (const model of models.list(providerID)) {
             if (item.blacklist?.includes(model.id) || (item.whitelist && !item.whitelist.includes(model.id)))
               models.update(providerID, model.id, (draft) => {

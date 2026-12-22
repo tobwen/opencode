@@ -1,0 +1,12 @@
+diff --git a/dist/NodeWS.js b/dist/NodeWS.js
+index e29eb7d..f7fbf7f 100644
+--- a/dist/NodeWS.js
++++ b/dist/NodeWS.js
+@@ -10,5 +10,5 @@
+  * @category re-exports
+  * @since 4.1.0
+  */
+-export * from "ws";
++export { createWebSocketStream, extension, Receiver, Sender, subprotocol, WebSocket, WebSocketServer } from "ws";
+ //# sourceMappingURL=NodeWS.js.map
+\ No newline at end of file
