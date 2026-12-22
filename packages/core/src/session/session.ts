@@ -188,14 +188,17 @@ export const make = Effect.fn("Session.make")(function* () {
     readonly inboxID: SessionMessage.ID
     readonly delivery: SessionInbox.Delivery
   }) {
-    yield* get(input.sessionID)
-    if (!input.held) yield* admission.release(input.sessionID, input.inboxID)
-    else {
-      const pending = yield* admission.list(input.sessionID)
-      const item = pending.find((entry) => entry.id === input.inboxID && entry.delivery === input.delivery)
-      if (!item) return yield* new NotFoundError({ sessionID: input.sessionID })
-      yield* admission.hold(input.sessionID, input.inboxID, input.delivery)
+    // Releasing is a pure in-memory delete and never fails — not even for a session that is already gone — so a
+    // client can always drop a hold it may have lost track of. Only taking a hold validates the session and
+    // the pending item, with a targeted lookup instead of hydrating every pending prompt.
+    if (!input.held) {
+      yield* admission.release(input.sessionID, input.inboxID)
+      return
     }
+    yield* get(input.sessionID)
+    if (!(yield* admission.hasPending(input.sessionID, input.inboxID, input.delivery)))
+      return yield* new NotFoundError({ sessionID: input.sessionID })
+    yield* admission.hold(input.sessionID, input.inboxID, input.delivery)
   })
   /**
    * Pauses the session's next boundary (the `/wait` command); 0 resumes at once. Not persisted.

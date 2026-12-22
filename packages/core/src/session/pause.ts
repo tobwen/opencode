@@ -46,8 +46,9 @@ export interface Interface {
   /**
    * Cancels the pause because the session is being interrupted, and records that fact for the waiting fiber:
    * a wake-up alone looks exactly like `/wait 0`, but the interrupted fiber must fail instead of continuing
-   * into the next boundary and running the model. The record is consumed by `awaitDeadline` and cleared by
-   * the next armed or running pause.
+   * into the next boundary and running the model. Recorded as an epoch advance (see the implementation), so a
+   * `/wait` typed after the interrupt cannot erase the marker before the waiter consumes it, and a marker no
+   * waiter consumed cannot leak into a later wait.
    */
   readonly interrupt: (sessionID: SessionSchema.ID) => Effect.Effect<void>
   /** Drops both the armed request and the running deadline, and wakes any fiber still waiting on it. */
@@ -64,8 +65,11 @@ export const make = Effect.fn("SessionPause.make")(function* () {
   // Fibers waiting in awaitDeadline, woken whenever a deadline changes so a replacing `/wait` or a `/wait 0`
   // takes effect at once instead of on the next poll.
   const waiters = new Map<SessionSchema.ID, Set<Deferred.Deferred<void>>>()
-  // Sessions whose current wait ended by interrupt cancellation; consumed by the waiting fiber (see Interface.interrupt).
-  const interrupted = new Set<SessionSchema.ID>()
+  // How often each session was interrupted. A waiter compares the epoch it started in against the current
+  // one: an advance while it waited means an interrupt cancelled its countdown. Counting (instead of a
+  // boolean flag) means a `/wait` typed after the interrupt cannot erase the marker before the waiter reads
+  // it, and a marker with no waiter cannot leak into the next wait, which starts in the new epoch.
+  const epochs = new Map<SessionSchema.ID, number>()
 
   const wake = Effect.fn("SessionPause.wake")(function* (sessionID: SessionSchema.ID) {
     const waiting = waiters.get(sessionID)
@@ -75,8 +79,6 @@ export const make = Effect.fn("SessionPause.make")(function* () {
   })
 
   const setDeadline = Effect.fn("SessionPause.setDeadline")(function* (sessionID: SessionSchema.ID, at: number) {
-    // A fresh countdown supersedes any earlier interrupt cancellation of this session.
-    interrupted.delete(sessionID)
     deadlines.set(sessionID, at)
     yield* wake(sessionID)
   })
@@ -95,7 +97,6 @@ export const make = Effect.fn("SessionPause.make")(function* () {
       yield* setDeadline(sessionID, (yield* Clock.currentTimeMillis) + seconds * 1000)
       return { restarted: true }
     }
-    interrupted.delete(sessionID)
     armed.set(sessionID, seconds)
     return { restarted: false }
   })
@@ -116,33 +117,48 @@ export const make = Effect.fn("SessionPause.make")(function* () {
   })
 
   const awaitDeadline = Effect.fn("SessionPause.awaitDeadline")(function* (sessionID: SessionSchema.ID) {
+    // Captured before the first suspension, when no other fiber can interleave: an interrupt that already
+    // happened belongs to this wait's starting epoch and must not count as interrupting it; only an advance
+    // after this point does.
+    const epochAtStart = epochs.get(sessionID) ?? 0
     // The deadline this wait most recently observed. The ensuring below clears exactly that one on interruption,
     // so a wait ended by execution.interrupt cannot leave a stale deadline behind that the next `/wait` would
     // misread as a running pause.
     let seen: number | undefined
     const stopped = yield* Effect.gen(function* () {
       while (true) {
+        // Register before reading state: a wake-up after registration lands on this deferred, and a change
+        // before it is seen by the reads below — so no cancellation can land in the gap between reading the
+        // deadline and sleeping on it (which would delay it until the old deadline passed).
+        const changed = yield* Deferred.make<void>()
+        const waiting = waiters.get(sessionID) ?? new Set<Deferred.Deferred<void>>()
+        waiting.add(changed)
+        waiters.set(sessionID, waiting)
+        // An interrupt that landed while this wait was already running ends it now, even if a fresh `/wait`
+        // has since set a new deadline: the interrupted turn must stop, not fall through to the next boundary.
+        if ((epochs.get(sessionID) ?? 0) !== epochAtStart) {
+          waiting.delete(changed)
+          return true
+        }
         const deadline = deadlines.get(sessionID)
         seen = deadline
         if (deadline === undefined) {
-          // No countdown left: either it expired through the wake below, a plain `/wait 0` resumed the work, or
-          // an interrupt cancelled it. Only the last case must stop the caller from continuing.
-          const stopped = interrupted.has(sessionID)
-          interrupted.delete(sessionID)
-          return stopped
+          waiting.delete(changed)
+          return false
         }
         const now = yield* Clock.currentTimeMillis
+        if ((epochs.get(sessionID) ?? 0) !== epochAtStart) {
+          waiting.delete(changed)
+          return true
+        }
         if (now >= deadline) {
-          deadlines.delete(sessionID)
+          if (deadlines.get(sessionID) === deadline) deadlines.delete(sessionID)
+          waiting.delete(changed)
           yield* wake(sessionID)
           return false
         }
         // Sleep until the deadline or the next deadline change, whichever comes first, then re-read the deadline:
         // a replacing `/wait` extends the wait, a `/wait 0` ends it.
-        const changed = yield* Deferred.make<void>()
-        const waiting = waiters.get(sessionID) ?? new Set<Deferred.Deferred<void>>()
-        waiting.add(changed)
-        waiters.set(sessionID, waiting)
         yield* Effect.race(Deferred.await(changed), Effect.sleep(Duration.millis(deadline - now))).pipe(
           Effect.ensuring(Effect.sync(() => waiting.delete(changed))),
         )
@@ -165,16 +181,17 @@ export const make = Effect.fn("SessionPause.make")(function* () {
   const interrupt = Effect.fn("SessionPause.interrupt")(function* (sessionID: SessionSchema.ID) {
     armed.delete(sessionID)
     deadlines.delete(sessionID)
-    interrupted.add(sessionID)
+    epochs.set(sessionID, (epochs.get(sessionID) ?? 0) + 1)
     yield* wake(sessionID)
   })
 
-  // Drops both the armed request and the running deadline. Called when a session is removed: the maps are keyed
-  // by session ID, so without this a deleted session leaves entries behind for the process lifetime.
+  // Drops the armed request, the running deadline and the interrupt epoch. Called when a session is removed:
+  // the maps are keyed by session ID, so without this a deleted session leaves entries behind for the process
+  // lifetime.
   const release = Effect.fn("SessionPause.release")(function* (sessionID: SessionSchema.ID) {
     armed.delete(sessionID)
     deadlines.delete(sessionID)
-    interrupted.delete(sessionID)
+    epochs.delete(sessionID)
     yield* wake(sessionID)
   })
 

@@ -187,6 +187,21 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   const heldItem = (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID) =>
     holds.get(sessionID)?.has(inboxID) ?? false
 
+  // Whether this exact pending item (with this delivery) exists, reading only its id/delivery columns —
+  // validating a hold must not hydrate every pending prompt's payload just to find one ID.
+  const hasPending = Effect.fn("SessionInbox.hasPending")(function* (
+    sessionID: SessionSchema.ID,
+    inboxID: SessionMessage.ID,
+    delivery: Delivery,
+  ) {
+    const row = yield* db
+      .select({ delivery: SessionInboxTable.delivery })
+      .from(SessionInboxTable)
+      .where(and(eq(SessionInboxTable.session_id, sessionID), eq(SessionInboxTable.id, inboxID)))
+      .get()
+      .pipe(Effect.orDie)
+    return row?.delivery === delivery
+  })
   const hold = Effect.fn("SessionInbox.hold")(function* (
     sessionID: SessionSchema.ID,
     inboxID: SessionMessage.ID,
@@ -231,42 +246,38 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   /**
    * Waits while a client edits the prompt this boundary would deliver first, so the edit lands before its
    * delivery. Only that first promotable item decides what the boundary promotes, so edits to later prompts
-   * must not stall it. Gives up after five minutes and drops only this scope's holds themselves, so a crashed
-   * editing client neither stalls delivery forever nor leaves every later boundary waiting on stale holds.
+   * must not stall it. Gives up after five minutes and drops only that first item's hold, so a crashed editing
+   * client neither stalls delivery forever nor cancels edits to other prompts that are still in progress.
    */
   const awaitHold = Effect.fn("SessionInbox.awaitHold")(function* (sessionID: SessionSchema.ID, scope: Scope) {
     const reach: Reach = scope === "steer" ? "steer" : "input"
     const deadline = (yield* Clock.currentTimeMillis) + HOLD_TIMEOUT_MS
     while (true) {
-      const first = head(plan(yield* pending(db, sessionID), reach))
-      if (!first || !heldItem(sessionID, first.id)) return
-      const remaining = deadline - (yield* Clock.currentTimeMillis)
-      if (remaining <= 0) {
-        // Say so: delivery resumes, but an edit that never landed needs a trace of why it was dropped. Only the
-        // holds this scope was waiting on are dropped; edits to other prompts keep theirs.
-        const dropped: Array<SessionMessage.ID> = []
-        const items = holds.get(sessionID)
-        if (items) {
-          for (const [inboxID, delivery] of items) {
-            if (scope === "input" || delivery === scope) {
-              items.delete(inboxID)
-              dropped.push(inboxID)
-            }
-          }
-          if (items.size === 0) holds.delete(sessionID)
-        }
-        yield* Effect.logWarning("released pending-prompt holds after the five-minute edit timeout", {
-          sessionID,
-          inboxIDs: dropped,
-        })
-        yield* signalHold(sessionID)
-        return
-      }
-      // Sleep until the next hold change or the deadline, whichever comes first, then re-check who is first.
+      // Register before reading state: a hold change signaled after registration wakes this waiter, and a
+      // change before it is seen by the read below — so no wake-up can land in the gap between reading the
+      // plan and sleeping on it (which would stall delivery until the five-minute timeout).
       const changed = yield* Deferred.make<void>()
       const waiting = holdWaiters.get(sessionID) ?? new Set<Deferred.Deferred<void>>()
       waiting.add(changed)
       holdWaiters.set(sessionID, waiting)
+      const first = head(plan(yield* pending(db, sessionID), reach))
+      if (!first || !heldItem(sessionID, first.id)) {
+        waiting.delete(changed)
+        return
+      }
+      const remaining = deadline - (yield* Clock.currentTimeMillis)
+      if (remaining <= 0) {
+        waiting.delete(changed)
+        // Drop only this head item's hold: holds on later prompts belong to edits still in progress.
+        yield* release(sessionID, first.id)
+        // Say so: delivery resumes, but an edit that never landed needs a trace of why it was dropped.
+        yield* Effect.logWarning("released pending-prompt hold after the five-minute edit timeout", {
+          sessionID,
+          inboxIDs: [first.id],
+        })
+        return
+      }
+      // Sleep until the next hold or plan change or the deadline, whichever comes first, then re-check.
       yield* Effect.race(Deferred.await(changed), Effect.sleep(Duration.millis(remaining))).pipe(
         Effect.ensuring(Effect.sync(() => waiting.delete(changed))),
       )
@@ -338,6 +349,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
       )
     if (!matches(admitted, { ...request, type: request.item.type }))
       return yield* new LifecycleConflict({ id: request.id })
+    // A new admission can change which item a waiting boundary would deliver first, so wake it to re-plan.
+    yield* signalHold(request.sessionID)
     return admitted
   })
 
@@ -406,6 +419,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     ).pipe(
       // A cancelled prompt can no longer be delivered, so an edit hold on it ends with the cancellation.
       Effect.tap(() => release(input.sessionID, input.id)),
+      // Cancelling also re-plans what a waiting boundary would deliver first, held or not.
+      Effect.tap(() => signalHold(input.sessionID)),
     ),
   )
 
@@ -424,6 +439,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     ).pipe(
       // The hold follows the delivery change, or the boundary would keep waiting for the old scope.
       Effect.tap(() => updateHold(input.sessionID, input.id, "steer")),
+      // A delivery change re-plans what a waiting boundary would deliver first, held or not.
+      Effect.tap(() => signalHold(input.sessionID)),
     ),
   )
 
@@ -438,6 +455,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     ).pipe(
       // The hold follows the delivery change, or the boundary would keep waiting for the old scope.
       Effect.tap(() => updateHold(input.sessionID, input.id, "queue")),
+      // A delivery change re-plans what a waiting boundary would deliver first, held or not.
+      Effect.tap(() => signalHold(input.sessionID)),
     ),
   )
 
@@ -483,6 +502,7 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     releaseAll,
     held,
     heldItem,
+    hasPending,
     awaitHold,
   }
 })
@@ -858,16 +878,21 @@ const promoteUnlocked = (
     const next = plan(yield* pending(db, sessionID), scope)
     if (next._tag === "Control") return undefined
     if (next._tag !== "Promote") return 0
-    // A hold that landed after the runner's awaitHold (between preparation and promotion) still blocks this
-    // delivery: park the boundary instead of delivering a prompt a client is editing right now. The next
-    // boundary waits on the hold properly.
-    if (heldItem(next.items[0].id)) return 0
-    const promoted = yield* publish(db, bus, sessionID, next.items)
-    if (next.items[0].delivery === "steer") return promoted
+    // Publish only up to (not including) the first held item: delivering the whole batch would hand a later
+    // prompt to the model while a client is still editing it. When even the head is held, report "parked" so
+    // the runner waits on the hold and retries here instead of running a model step with no new input.
+    const firstHeld = next.items.findIndex((item) => heldItem(item.id))
+    if (firstHeld === 0) return "parked" as const
+    const batch = firstHeld === -1 ? next.items : next.items.slice(0, firstHeld)
+    const promoted = yield* publish(db, bus, sessionID, batch)
+    if (batch[0]!.delivery === "steer") return promoted
     // Admission does not take the inbox lock: steers admitted while the queued prompt was
-    // published join it at this boundary.
+    // published join it at this boundary. The same hold truncation applies to them.
     const joined = plan(yield* pending(db, sessionID), "steer")
-    return promoted + (joined._tag === "Promote" ? yield* publish(db, bus, sessionID, joined.items) : 0)
+    if (joined._tag !== "Promote") return promoted
+    const joinedHeld = joined.items.findIndex((item) => heldItem(item.id))
+    const joinedBatch = joinedHeld === -1 ? joined.items : joined.items.slice(0, joinedHeld)
+    return promoted + (joinedBatch.length > 0 ? yield* publish(db, bus, sessionID, joinedBatch) : 0)
   })
 
 /** The service's `promote`, for callers holding the database and bus. */

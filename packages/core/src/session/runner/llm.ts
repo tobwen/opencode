@@ -167,7 +167,11 @@ const layer = Layer.effect(
                 // defer the fiber signal until the deadline passes. The deadline is set before the announcement,
                 // so a `/wait 0` sent right after it still cancels this pause.
                 yield* pauses.begin(sessionID, pending.item.payload.seconds)
-                yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: pending.item.payload.seconds })
+                // A failed announcement must not leave the deadline behind with nobody waiting on it: the next
+                // `/wait` would be misread as replacing a running pause that will never be awaited.
+                yield* bus
+                  .publish(SessionEvent.PauseStarted, { sessionID, seconds: pending.item.payload.seconds })
+                  .pipe(Effect.onError(() => pauses.pause(sessionID, 0)))
                 // True when an interrupt cancelled the countdown: this fiber must fail instead of falling
                 // through to the next boundary and running the model. A plain `/wait 0` resolves false and
                 // the work resumes below.
@@ -250,7 +254,11 @@ const layer = Layer.effect(
                   hooked = true
                   const paused = yield* pauses.start(sessionID)
                   if (paused) {
-                    yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: paused.seconds })
+                    // A failed announcement must not leave the deadline behind with nobody waiting on it (see
+                    // the wait-control branch above).
+                    yield* bus
+                      .publish(SessionEvent.PauseStarted, { sessionID, seconds: paused.seconds })
+                      .pipe(Effect.onError(() => pauses.pause(sessionID, 0)))
                     // As in the wait-control branch above: an interrupt-cancelled pause ends this fiber
                     // instead of falling through to promoting and modelling in the same step.
                     if (yield* pauses.awaitDeadline(sessionID)) yield* Effect.interrupt
@@ -262,7 +270,13 @@ const layer = Layer.effect(
                   const scope = entering && at._tag !== "Continue" ? promotable : "steer"
                   // A client editing a pending prompt holds its delivery until the edit is done.
                   if (inbox.held(sessionID)) yield* inbox.awaitHold(sessionID, scope)
-                  const promoted = yield* inbox.promote(sessionID, scope)
+                  let promoted = yield* inbox.promote(sessionID, scope)
+                  // A hold that landed between awaitHold and promote parks this boundary: wait it out here and
+                  // promote again, instead of running a model step with no new input.
+                  while (promoted === "parked") {
+                    yield* inbox.awaitHold(sessionID, scope)
+                    promoted = yield* inbox.promote(sessionID, scope)
+                  }
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
                   // Resolves the primary model first, so an unavailable model fails before any title request.
@@ -274,7 +288,7 @@ const layer = Layer.effect(
                     !selected.session.parentID &&
                     (SessionTitle.isUntitled(selected.session) || SessionTitle.failedFor(sessionID))
                   )
-                    yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
+                    yield* FiberMap.run(titles, sessionID, title.generate(sessionID, { retry: true }), {
                       onlyIfMissing: true,
                     })
                   if (promoted > 0) step = 1

@@ -460,11 +460,11 @@ const layer = Layer.effect(
       remove: Effect.fn("Session.remove")(function* (sessionID) {
         yield* result.get(sessionID)
         // A pending or running /wait must not hold removal: it blocks the drain's interrupt
-        // for up to its deadline. Cancel it like /wait 0 before waiting out the execution.
-        yield* sessions
-          .forSession(sessionID)
-          .pauseSession(0)
-          .pipe(Effect.catchTag("Session.NotFoundError", () => Effect.void))
+        // for up to its deadline. Cancel it as an interrupt (not like `/wait 0`): the wake-up must fail the
+        // waiting fiber — a plain `/wait 0` wake-up looks like "continue now" and would run one more model
+        // step on a session that is being deleted.
+        yield* pauses.interrupt(sessionID)
+        yield* inbox.cancelWaits(sessionID)
         yield* execution.interrupt(sessionID)
         yield* execution.awaitIdle(sessionID)
         yield* jobs.cancelSession(sessionID)
