@@ -506,15 +506,15 @@ export function Session(props: {
     localServer: () => terminalEnvironment.localServer === true,
     mediaDirectory: () => promptMediaDirectory(paths.state),
   })
-  // The prompt being edited left the queue (delivered, deleted, steered elsewhere): the edit ends and the typed
-  // text stays in the composer.
+  // The prompt being edited left the pending list (delivered, deleted, steered elsewhere): the edit ends and the
+  // typed text stays in the composer.
   createEffect(() => {
     pendingEdit.editing()
     pendingEdit.clearIfGone()
   })
-  // Leaving the session abandons the edit: the queued original stays, and the draft map gets back what the
+  // Leaving the session abandons the edit: the pending original stays, and the draft map gets back what the
   // composer held before the edit (the child Prompt already stashed the edited text; this rollback wins).
-  // dispose() also releases the server hold, or delivery of the queued original stalls until its timeout.
+  // dispose() also releases the server hold, or delivery of the original stalls until its timeout.
   onCleanup(() => {
     const state = pendingEdit.editing()
     if (state) saveDraft(sessionID, { prompt: state.stash, cursor: Infinity })

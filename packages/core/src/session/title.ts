@@ -95,7 +95,7 @@ export const layer = Layer.effect(
     }) {
       const chunks: Array<{ id: string; text: string }> = []
       const commentary = new Set<string>()
-      let failed = false
+      let attemptFailed = false
       let usage: SessionUsage.Recorded | undefined
       const recordUsage = Effect.suspend(() =>
         usage
@@ -130,18 +130,21 @@ export const layer = Layer.effect(
           }
           return Effect.void
         }),
-        // The failure is swallowed into the retry set below, but it must stay diagnosable: without this log a
+        // The failure is swallowed into the local failure flag, but it must stay diagnosable: without this log a
         // provider or quota problem would leave the session untitled with no trace of why.
         Effect.catchTag("AI.Error", (error) =>
           Effect.gen(function* () {
-            failed = true
-            yield* Effect.logWarning("session title generation failed", { sessionID: input.session.id, error: error.message })
+            attemptFailed = true
+            yield* Effect.logWarning("session title generation failed", {
+              sessionID: input.session.id,
+              error: error.message,
+            })
           }),
         ),
         Effect.onInterrupt(() => recordUsage.pipe(Effect.asVoid)),
       )
       yield* recordUsage
-      if (failed) return
+      if (attemptFailed) return
       return chunks
         .filter((chunk) => !commentary.has(chunk.id))
         .map((chunk) => chunk.text)

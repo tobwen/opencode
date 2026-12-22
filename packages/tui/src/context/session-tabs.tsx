@@ -348,10 +348,10 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // their project and branch labels. Delay the heavier per-tab data so the visible session keeps
     // the first connection slots and switches still render from a warm cache.
     const openTabSessions = createMemo(() =>
+      // A draft tab left by a crash is pruned at load; until that write lands it must
+      // not be synced, or the request 404s for a session that never existed.
       state()
-        .tabs// A draft tab left by a crash is pruned at load; until that write lands it must
-        // not be synced, or the request 404s for a session that never existed.
-        .filter((tab) => !tab.ephemeral)
+        .tabs.filter((tab) => !tab.ephemeral)
         .map((tab) => tab.sessionID)
         .sort()
         .join("\n"),

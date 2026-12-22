@@ -604,8 +604,9 @@ export function createData(config: CreateDataInput) {
 
   // Sessions admitted locally and not yet created on the server. The session
   // list and the session view show them like any other session, but no row
-  // exists until the first server call commits them, so a session the user
-  // opens and leaves without using leaves nothing behind in the database.
+  // exists until `ensure` (or a request that calls it) creates them, so a
+  // session the user opens and leaves without using leaves nothing behind in
+  // the database.
   const pendingCreates = new Map<
     string,
     {
@@ -2173,8 +2174,8 @@ export function createData(config: CreateDataInput) {
       },
       // Admits a session locally without touching the server: the record shows
       // in the list and the session view mounts on it, but nothing is written
-      // until `commit` (or the first prompt, which commits implicitly). The
-      // returned `commit` resolves to the durable session.
+      // until `ensure` (or the first prompt, which creates the session first).
+      // `admit` returns the new id; `ensure` resolves to the durable session.
       admit(input: {
         id?: string
         title?: string
@@ -2235,7 +2236,8 @@ export function createData(config: CreateDataInput) {
        * never sees a stale one; a created session keeps the change local and the
        * caller commits it.
        * Returns true when the pending create will still send this model. A create
-       * already on its way cannot: the caller has to commit once it settles.
+       * already on its way cannot: the caller has to persist the model after it
+       * settles, for example through `switchModel`.
        */
       recordModel(sessionID: string, model: ModelRef) {
         const entry = pendingCreates.get(sessionID)

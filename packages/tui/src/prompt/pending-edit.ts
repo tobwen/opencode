@@ -7,7 +7,8 @@ import type { PromptInfo } from "./history"
 /**
  * Editing one pending prompt in place - queued or steered, both wait for the model: the composer holds
  * the edited copy until it replaces the original at its position, or the edit is cancelled. The original
- * is never withdrawn before its replacement is admitted, so a failed edit keeps the queue as it was.
+ * is never withdrawn before its replacement is admitted, so a failed edit withdraws the copies it already
+ * admitted and leaves the pending list as it was.
  *
  * The host supplies its surface's pieces: the classic session composer adapts its Prompt ref, the mini
  * runtime composer adapts its RunPrompt draft, and each supplies the client calls and status line.
@@ -207,7 +208,7 @@ export function createPendingEdit(input: PendingEditSession) {
     input.composer()?.write(clone(state.stash))
   }
 
-  /** Ends the edit keeping the typed text: the prompt left the queue, so there is nothing to replace. */
+  /** Ends the edit keeping the typed text: the prompt left the pending list, so there is nothing to replace. */
   const clearIfGone = () => {
     const state = editing()
     if (state && !input.pending().some((item) => item.id === state.inboxID)) {
@@ -240,7 +241,7 @@ export function createPendingEdit(input: PendingEditSession) {
     const state = editing()!
     // Files compare by name only: a restored media ref becomes a data URI in the composer, so byte-level
     // comparison would call an untouched edit changed. A same-named different file slips through as
-    // "unchanged" - benign, since then the edit just cancels and leaves the queue alone.
+    // "unchanged" - benign, since then the edit just cancels and leaves the pending list alone.
     const names = (files?: ReadonlyArray<{ name?: string }>) =>
       (files ?? [])
         .map((file) => file.name ?? "")
@@ -283,8 +284,9 @@ export function createPendingEdit(input: PendingEditSession) {
    *
    * The work runs in readable phases: first decide what to do (blocked, gone, unchanged, replace) without
    * writing to the server, then admit every copy, then withdraw the originals. A cancel during the flight
-   * bumps `flight`; every phase re-checks it and withdraws the copies it already admitted, so a cancelled
-   * edit never leaves duplicates and never touches the originals. The hold is released only when the edit
+   * bumps `flight`; every phase re-checks it and withdraws the copies it already admitted, so an early cancel
+   * never leaves duplicates and never touches the originals. Once the originals are withdrawn the swap is
+   * complete, and a late cancel reports that the edit was applied. The hold is released only when the edit
    * actually ends; on failure paths where the edit stays open, the hold stays with it.
    */
   const replacePending = async (text: string, content: PromptInfo) => {
@@ -333,7 +335,6 @@ export function createPendingEdit(input: PendingEditSession) {
           ),
         )
         return failure
-        return failure
       }
       // Withdraws admitted copies and names a failure instead of swallowing it: a copy that stays queued
       // delivers its (possibly stale) text later, which the user must hear about.
@@ -374,8 +375,6 @@ export function createPendingEdit(input: PendingEditSession) {
         }
         admitted.push(replacement.id)
       }
-
-      // Every copy is in, so the originals must go, last first, or the queue holds both.
 
       // Every copy is in, so the originals must go, last first, or the queue holds both.
       // The server answers 204 for an item it already delivered, so the only honest test is the pending list:
@@ -453,8 +452,8 @@ export function createPendingEdit(input: PendingEditSession) {
    * Runs before every composer submit while an edit is armed. Returns "handled" when the edit consumed
    * (or blocked) the submit - the composer already shows the right content - and "pass" when the submit
    * should flow on unchanged. Both submit keys behave the same: the edited text goes back where the
-   * original waits, never straight to the model. An unchanged queued edit steers the original on plain
-   * Enter, as an empty submit does.
+   * original waits, never straight to the model. An unchanged queued edit cancels the edit and leaves the
+   * original queued; an unchanged steered edit keeps steering the original.
    */
   const submit = async (input_: PendingEditSubmitInput): Promise<"handled" | "pass"> => {
     const state = editing()
@@ -485,8 +484,8 @@ export function createPendingEdit(input: PendingEditSession) {
       try {
         await input.setDelivery(state.inboxID, "steer")
       } catch (error) {
-        // The prompt stays queued. Say so and keep the edit open, so the user can retry or cancel instead of
-        // believing the submit went through.
+        // The prompt stays pending with its old delivery. Say so and keep the edit open, so the user can
+        // retry or cancel instead of believing the submit went through.
         if (attempt === flight)
           input.notify(`failed to steer the pending prompt: ${errorMessage(error)}`, "error")
         return "handled"

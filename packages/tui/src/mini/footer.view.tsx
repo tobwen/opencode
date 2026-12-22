@@ -469,8 +469,8 @@ export function RunFooterView(props: RunFooterViewProps) {
       })
     : undefined
   // Reverts only block an edit; the flag is fetched once per edit start, not per keystroke.
-  // The edited prompt left the queue (delivered, deleted, steered elsewhere): the edit ends and the typed
-  // text stays in the composer, so a later submit cannot be swallowed by a stale edit.
+  // The edited prompt left the pending list (delivered, deleted, steered elsewhere): the edit ends and the
+  // typed text stays in the composer, so a later submit cannot be swallowed by a stale edit.
   createEffect(() => {
     queuedPrompts()
     pendingPromptEdit?.clearIfGone()

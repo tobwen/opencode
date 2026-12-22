@@ -203,8 +203,9 @@ export const make = Effect.fn("Session.make")(function* () {
   /**
    * Pauses the session's next boundary (the `/wait` command); 0 resumes at once. Not persisted.
    *
-   * A waiting session gets a `wait` control item in its inbox, so the wait is visible in the pending list and can be
-   * deleted there. The runner consumes that item without a model request, so the model never sees it.
+   * The pause is also admitted as a `wait` control item in the session's inbox, so the wait is visible in the
+   * pending list and can be deleted there. The runner consumes that item without a model request, so the model
+   * never sees it.
    */
   const pauseSession = Effect.fn("Session.pauseSession")(function* (sessionID: SessionSchema.ID, seconds: number) {
     yield* get(sessionID)

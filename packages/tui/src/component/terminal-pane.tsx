@@ -404,7 +404,7 @@ export function scrollThumb(
 
 /**
  * The scrollback offset that puts the thumb's top edge at `top`, the inverse of `scrollThumb`.
- * A track with no room to travel keeps the offset it has.
+ * When the thumb fills the whole track, there is no travel to invert, so the current offset is kept.
  */
 export function scrollOffsetForThumbTop(
   scroll: { readonly offset: number; readonly total: number; readonly visible: number },
@@ -415,13 +415,13 @@ export function scrollOffsetForThumbTop(
   const scrolled = scroll.total - scroll.visible
   if (!thumb || scrolled <= 0) return scroll.offset
   const travel = track - thumb.height
-  if (travel <= 0) return 0
+  if (travel <= 0) return scroll.offset
   const clamped = Math.min(travel, Math.max(0, Math.round(top)))
   return Math.round((1 - clamped / travel) * scrolled)
 }
 
 /**
- * Moves the terminal scrollback. OpenTUI 0.9.9 only exposes `getScroll()` and no setter, so this
+ * Moves the terminal scrollback. OpenTUI's embedded terminal exposes `getScroll()` but no setter, so this
  * uses the native call behind its wheel handling. Both fields are plain properties; if a future
  * version renames them, dragging turns into a no-op instead of throwing.
  */

@@ -39,8 +39,8 @@ export interface Interface {
   /**
    * Waits until the running deadline passes or the pause is cancelled. Resolves true when the wait ended because
    * an interrupt cancelled it (see `interrupt`), false when it expired or a plain `/wait 0` resumed the work —
-   * the caller must not fall through to the next boundary in the interrupted case. Costs one map lookup when
-   * nothing is paused.
+   * the caller must not fall through to the next boundary in the interrupted case. Returns false without
+   * suspending when nothing is paused.
    */
   readonly awaitDeadline: (sessionID: SessionSchema.ID) => Effect.Effect<boolean>
   /**
@@ -51,7 +51,7 @@ export interface Interface {
    * waiter consumed cannot leak into a later wait.
    */
   readonly interrupt: (sessionID: SessionSchema.ID) => Effect.Effect<void>
-  /** Drops both the armed request and the running deadline, and wakes any fiber still waiting on it. */
+  /** Drops the armed request, the running deadline and the interrupt epoch, and wakes any fiber waiting on it. */
   readonly release: (sessionID: SessionSchema.ID) => Effect.Effect<void>
 }
 

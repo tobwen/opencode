@@ -83,7 +83,7 @@ const encodeWait = Schema.encodeSync(WaitPayload)
 /**
  * How long a boundary waits for an editing client before it drops the hold and delivers anyway. Five minutes is
  * long enough for a human to finish an edit, and short enough that a crashed editing client cannot stall the
- * session forever; the timeout only ever drops the holds of the scope it waited on, never unrelated edits.
+ * session forever; the timeout drops only the held head item this boundary waited on, never unrelated edits.
  */
 const HOLD_TIMEOUT_MS = 5 * 60_000
 type PendingRef = { readonly id: SessionMessage.ID; readonly sessionID: SessionSchema.ID }
@@ -173,7 +173,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   // instances in one process never share holds. In memory on purpose: a server restart releases every hold, so
   // no stale state can keep a loop waiting.
   const holds = new Map<SessionSchema.ID, Map<SessionMessage.ID, Delivery>>()
-  // Boundaries waiting in awaitHold, woken on every hold change so they re-check at once instead of polling.
+  // Boundaries waiting in awaitHold, woken on every hold or pending-plan change so they re-check at once
+  // instead of polling.
   const holdWaiters = new Map<SessionSchema.ID, Set<Deferred.Deferred<void>>>()
 
   const signalHold = Effect.fn("SessionInbox.signalHold")(function* (sessionID: SessionSchema.ID) {
@@ -244,10 +245,10 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
   })
 
   /**
-   * Waits while a client edits the prompt this boundary would deliver first, so the edit lands before its
-   * delivery. Only that first promotable item decides what the boundary promotes, so edits to later prompts
-   * must not stall it. Gives up after five minutes and drops only that first item's hold, so a crashed editing
-   * client neither stalls delivery forever nor cancels edits to other prompts that are still in progress.
+   * Waits while a client edits the first item this boundary would handle, so the edit lands before its
+   * delivery. A held later item truncates the promote batch instead of stalling the boundary, so only the head
+   * waits here. Gives up after five minutes and drops only that head item's hold, so a crashed editing client
+   * neither stalls delivery forever nor cancels edits to other prompts that are still in progress.
    */
   const awaitHold = Effect.fn("SessionInbox.awaitHold")(function* (sessionID: SessionSchema.ID, scope: Scope) {
     const reach: Reach = scope === "steer" ? "steer" : "input"
@@ -473,8 +474,8 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     }).pipe(Effect.ignore)
 
   /**
-   * Promotes pending input into visible messages and returns the promoted count,
-   * or undefined when the runner must first handle a pending control.
+   * Promotes pending input into visible messages and returns the promoted count, "parked" when the first
+   * item is held by an edit, or undefined when the runner must first handle a pending control.
    * Steered compaction takes priority over pending prompts, without crossing a move.
    * Only the "input" scope may fall through to one queued input.
    */

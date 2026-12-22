@@ -59,3 +59,9 @@ test("a track with no travel keeps the offset", () => {
   expect(scrollOffsetForThumbTop({ offset: 3, total: 24, visible: 24 }, 24, 10)).toBe(3)
   expect(scrollOffsetForThumbTop({ offset: 0, total: 0, visible: 0 }, 24, 10)).toBe(0)
 })
+
+test("a thumb that fills the track keeps the offset", () => {
+  const scroll = { offset: 3, total: 100, visible: 99 }
+  expect(scrollThumb(scroll, 2)).toEqual({ top: 0, height: 2 })
+  expect(scrollOffsetForThumbTop(scroll, 2, 10)).toBe(3)
+})

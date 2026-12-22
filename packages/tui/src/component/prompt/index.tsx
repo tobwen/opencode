@@ -110,7 +110,7 @@ export type PromptProps = {
   onSubmit?: () => void
   onEmptySubmit?: () => boolean | Promise<boolean>
   /**
-   * Runs before every submit while a queued-prompt edit is armed. Returns "handled" when the edit consumed (or
+   * Runs before every submit while a pending-prompt edit is armed. Returns "handled" when the edit consumed (or
    * blocked) the submit, "pass" to submit normally. `text` is the raw composer text; `expand()` reads it with
    * tracked pasted parts unfolded, the form an admission needs.
    */

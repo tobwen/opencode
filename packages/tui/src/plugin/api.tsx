@@ -405,7 +405,7 @@ export function createPluginContext(input: {
           host.local.model.variant.set(model.variant)
           const selection = { providerID: model.providerID, id: model.modelID, variant: model.variant }
           // An admitted session has no row yet: its create request carries the model.
-          // A create already in flight cannot take it, so commit once that settled.
+          // A create already in flight cannot take it, so wait for it to settle and then switch the model on the server.
           if (host.data.session.recordModel(sessionID, selection)) return true
           if (host.data.session.isAdmitted(sessionID)) {
             await host.data.session.ensure(sessionID)
