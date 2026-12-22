@@ -276,7 +276,7 @@ test("cancelling during a replacement withdraws the copies and leaves the origin
 
   // The admitted copy is withdrawn again; the originals were never touched.
   expect(app.admitted).toHaveLength(1)
-  expect(app.cancels).toEqual([app.admitted[0]?.id])
+  expect(app.cancels).toEqual([String(app.admitted[0]?.id)])
   expect(app.pendingEdit.editing()).toBeUndefined()
   expect(app.composer()).toBe("")
 })
