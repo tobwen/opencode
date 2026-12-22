@@ -9,7 +9,7 @@ import { TextAttributes } from "@opentui/core"
 import "../../component/title-shimmer"
 
 import { getScrollAcceleration } from "../../util/scroll"
-import { collapsedSidebarWidth, SESSION_SIDEBAR_WIDTH } from "../../ui/layout"
+import { sessionSidebarWidth } from "../../ui/layout"
 
 export function Sidebar(props: { sessionID: string; collapsed: boolean; onToggleCollapsed: () => void }) {
   const data = useData()
@@ -18,7 +18,7 @@ export function Sidebar(props: { sessionID: string; collapsed: boolean; onToggle
   const app = useTuiApp()
   const session = createMemo(() => data.session.get(props.sessionID))
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
-  const width = createMemo(() => (props.collapsed ? collapsedSidebarWidth(app.version) : SESSION_SIDEBAR_WIDTH))
+  const width = createMemo(() => sessionSidebarWidth(props.collapsed, app.version))
 
   return (
     <Show when={session()}>

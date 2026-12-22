@@ -21,7 +21,7 @@ import { useStorage } from "../context/storage"
 import { useDialog } from "../ui/dialog"
 import { Session } from "../routes/session"
 import { Sidebar } from "../routes/session/sidebar"
-import { clampSessionPaneWidth, collapsedSidebarWidth, SESSION_SIDEBAR_WIDTH } from "../ui/layout"
+import { clampSessionPaneWidth, sessionSidebarWidth } from "../ui/layout"
 import { createPaneResize } from "../ui/pane-resize"
 import { PaneResizeHandle } from "../ui/pane-resize-handle"
 import { useToast } from "../ui/toast"
@@ -126,9 +126,7 @@ export function SessionFrame(props: { sessionID: string; verticalTabsWidth: numb
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(false)
   // Clicking the version row folds the sidebar down to that row, so every pane that reserves
   // room for the sidebar has to read the same width.
-  const sidebarWidth = createMemo(() =>
-    sidebarCollapsed() ? collapsedSidebarWidth(app.version) : SESSION_SIDEBAR_WIDTH,
-  )
+  const sidebarWidth = createMemo(() => sessionSidebarWidth(sidebarCollapsed(), app.version))
   const paneRightInset = () => (sidebarPaneVisible() ? sidebarWidth() : 0)
   const toggleSidebar = () => {
     batch(() => {

@@ -48,6 +48,7 @@ import { useSessionTabs } from "../context/session-tabs"
 import { useOptionalPanel } from "../context/panel"
 import {
   appendToSessionPrompt,
+  forgetRestoredSessionPrompt,
   saveDraft,
   sessionComposer,
   stashedPrompt,
@@ -129,9 +130,13 @@ export function usePluginHost() {
 export function createComposerApi(widthMethod: WidthMethod) {
   return {
     append(sessionID: string, text: string) {
-      return Boolean(appendToSessionPrompt(sessionID, { ...emptyPrompt(), text }, widthMethod))
+      // Plugin text is not an undo/revert restore, so it must not enter the redo record: a later redo would
+      // take this text back out (or a wrong slice of it) as if the user had restored it themselves.
+      return Boolean(appendToSessionPrompt(sessionID, { ...emptyPrompt(), text }, widthMethod, { redoable: false }))
     },
     set(sessionID: string, text: string) {
+      // Replacing the whole composer invalidates any redo record of earlier restores against the old text.
+      forgetRestoredSessionPrompt(sessionID)
       const composer = sessionComposer(sessionID)
       if (composer) {
         composer.set({ ...emptyPrompt(), text })

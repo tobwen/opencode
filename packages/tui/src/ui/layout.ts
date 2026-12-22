@@ -16,6 +16,11 @@ export function collapsedSidebarWidth(version: string) {
   return version.length + SESSION_SIDEBAR_HORIZONTAL_PADDING
 }
 
+/** The sidebar width for a collapsed state: the full rail, or just the version row when folded. */
+export function sessionSidebarWidth(collapsed: boolean, version: string) {
+  return collapsed ? collapsedSidebarWidth(version) : SESSION_SIDEBAR_WIDTH
+}
+
 export function sessionTabsFitVertically(total: number, width = SESSION_SIDEBAR_WIDTH) {
   return total >= width + SESSION_CONTENT_PREFERRED_WIDTH
 }

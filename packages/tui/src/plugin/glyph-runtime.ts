@@ -24,10 +24,16 @@ export function withCollapsedMarker(runtime: typeof import("@opentui/solid")): t
     // stay the same array.
     return mapped.some((item, index) => item !== value[index]) ? mapped : value
   }
-  return {
+  const wrapped = {
     ...runtime,
     createTextNode: (value: string) => runtime.createTextNode(rewriteValue(value) as string),
     insert: (parent: unknown, accessor: unknown, ...rest: unknown[]) =>
       (runtime.insert as (...args: unknown[]) => unknown)(parent, rewriteValue(accessor), ...rest),
-  } as typeof import("@opentui/solid")
+  } as Record<string, unknown>
+  // The host bans per-component resize listeners (one shared dimension signal instead; see the lint rule
+  // for `packages/tui/src/**`). Handing these two helpers to plugins would invite exactly that pattern in
+  // every plugin, so the wrapped module simply does not carry them.
+  delete wrapped.useTerminalDimensions
+  delete wrapped.onResize
+  return wrapped as typeof import("@opentui/solid")
 }
