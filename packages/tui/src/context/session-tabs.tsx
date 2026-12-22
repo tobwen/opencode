@@ -14,6 +14,7 @@ import { useStorage } from "./storage"
 import { useTuiLifecycle, useTuiPaths } from "./runtime"
 import { newSessionLocation } from "../config/new-session-location"
 import { createSessionRetention } from "@opencode/client/solid"
+import type { LocationRef } from "@opencode/client/promise"
 import { createProgramStatus, type PendingSession } from "./program-status"
 import { anchorKey, type AnchorTarget } from "../routes/session/anchors"
 import {
@@ -124,9 +125,10 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       return store.global
     }
 
+    // Returns the write promise so exit cleanup can actually wait for the persist instead of awaiting void.
     function update(mutation: (draft: TabsState) => void) {
       const scope = config.tabs.scope
-      void updateStore((draft) => mutation(scope === "cwd" ? (draft.cwd[paths.cwd] ??= empty()) : draft.global)).catch(
+      return updateStore((draft) => mutation(scope === "cwd" ? (draft.cwd[paths.cwd] ??= empty()) : draft.global)).catch(
         // Failed writes lose only tab layout, but silence would hide tabs resetting every launch.
         (error) => console.error("Failed to persist session tabs", error),
       )
@@ -146,13 +148,18 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       const members = data.session.family(session)
       return members.includes(session) ? members : [session, ...members]
     }
+    // The one place that decides whether a tab is a draft: a tab is ephemeral exactly while its session
+    // exists only in this client (`isAdmitted`). Deriving it here — instead of setting it at creation and
+    // clearing it in a separate effect once the session exists — keeps creation, creation landing, and
+    // restart pruning from drifting apart. The load prune and exit cleanup remain as the persistence
+    // boundaries: they strip drafts that a previous run left in storage.
     const normalize = (value: TabsState) => ({
       tabs: value.tabs.reduce<SessionTab[]>((tabs, tab) => {
         const sessionID = root(tab.sessionID)
         return openSessionTab(tabs, {
           sessionID,
           title: title(sessionID, tab.title),
-          ...(tab.ephemeral ? { ephemeral: true as const } : {}),
+          ...(data.session.isAdmitted(sessionID) ? { ephemeral: true as const } : {}),
         })
       }, []),
       unread: {},
@@ -275,21 +282,6 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       ),
     )
 
-    // Once the session exists, its tab becomes history: clear the draft mark so the
-    // next start keeps it.
-    createEffect(() => {
-      const created = new Set(
-        state()
-          .tabs.filter((tab) => tab.ephemeral && data.session.get(tab.sessionID) && !data.session.isAdmitted(tab.sessionID))
-          .map((tab) => tab.sessionID),
-      )
-      if (created.size === 0) return
-      update((state) => {
-        state.tabs = state.tabs.map((tab) =>
-          created.has(tab.sessionID) ? { sessionID: tab.sessionID, title: tab.title } : tab,
-        )
-      })
-    })
 
     // An unused session is not a session: drop its tab at exit so the next start never
     // sees it. The load prune below is the crash safety net, but it writes asynchronously
@@ -518,30 +510,32 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       },
       add() {
         if (!enabled()) return
-        // An unused session is already waiting: reuse it instead of opening another
-        // empty tab next to it.
-        const unused = data.session.admitted()[0]
+        const sessionID = current()
+        const currentLocation = (sessionID ? data.session.get(sessionID)?.location : undefined) ?? location.ref
+        const target = newSessionLocation(
+          config.session.new_location,
+          data.location.default().directory,
+          currentLocation,
+          location.error?.location,
+        )
+        // An unused session is already waiting: reuse it instead of opening another empty tab next to it,
+        // but only one opened at this target location — an admitted session belongs to its directory.
+        const unused = data.session.admitted().find((candidate) => {
+          const info = data.session.get(candidate)
+          if (!info) return false
+          const admittedLocation = info.location as LocationRef
+          return admittedLocation.directory === target.directory && admittedLocation.workspaceID === target.workspaceID
+        })
         if (unused) {
           route.navigate({ type: "session", sessionID: unused })
           return
         }
-        const sessionID = current()
-        const currentLocation = (sessionID ? data.session.get(sessionID)?.location : undefined) ?? location.ref
-        const admitted = data.session.admit({
-          location: newSessionLocation(
-            config.session.new_location,
-            data.location.default().directory,
-            currentLocation,
-            location.error?.location,
-          ),
-        })
+        const admitted = data.session.admit({ location: target })
         route.navigate({ type: "session", sessionID: admitted.id })
       },
       close(sessionID?: string) {
         if (!enabled()) return
         const target = sessionID ? root(sessionID) : current()
-        // A session that was never created leaves no trace when its tab closes.
-        if (target) data.session.abandon(target)
         if (!target) {
           const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
           history = previous.history
@@ -550,6 +544,9 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
           return
         }
         const perform = () => {
+          // A session that was never created leaves no trace when its tab closes. This runs only after any
+          // confirmation, so cancelling the dialog cannot abandon a session whose tab stays open.
+          data.session.abandon(target)
           const index = state().tabs.findIndex((tab) => tab.sessionID === target)
           const tab = state().tabs[index]
           // A deleted session stays gone; offering it in recently closed would reopen a dead tab.
@@ -558,9 +555,15 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
         }
         // Every close path lands here, so the confirmation is asked once instead of per caller.
         // perform is handed over so the confirmed close cannot re-enter this branch. There is
-        // nothing to confirm for a tab whose session was never created or is already deleted.
+        // nothing to confirm for a tab whose session was never created (admitted, no server row to lose)
+        // or is already deleted.
         const confirm = closeConfirmer()
-        if (data.session.get(target) && config.session.confirm_tab_close && confirm) {
+        const needsConfirm =
+          confirm !== undefined &&
+          Boolean(config.session.confirm_tab_close) &&
+          !data.session.isAdmitted(target) &&
+          Boolean(data.session.get(target))
+        if (confirm && needsConfirm) {
           confirm(target, perform)
           return
         }
