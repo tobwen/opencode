@@ -157,7 +157,11 @@ function DialogConnectedModels(props: {
             footer: trailing(model, favorite),
             // Search results name the provider inline. The trailing slot keeps the favorite marker instead of
             // falling back to the provider name.
-            searchDescription: newDesigns() ? (provider ? providerDisplayName(provider.name) : model.providerID) : undefined,
+            searchDescription: newDesigns()
+              ? provider
+                ? providerDisplayName(provider.name)
+                : model.providerID
+              : undefined,
             searchFooter: newDesigns() ? (trailing(model, favorite) ?? "") : undefined,
             free: isFreeModel(model),
             onSelect() {

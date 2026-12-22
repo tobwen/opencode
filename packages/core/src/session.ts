@@ -211,7 +211,7 @@ export interface Interface {
   readonly pauseSession: (input: {
     readonly sessionID: SessionSchema.ID
     readonly seconds: number
-  }) => Effect.Effect<void, NotFoundError>  /**
+  }) => Effect.Effect<void, NotFoundError> /**
    * Durable, ordered session log read. Replays durable session bus after
    * the exclusive `after` cursor, emits a `Synced` marker at the captured
    * replay watermark, then continues live when `follow` is set.

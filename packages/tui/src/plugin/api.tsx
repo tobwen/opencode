@@ -148,7 +148,9 @@ export function createComposerApi(widthMethod: WidthMethod) {
     current(sessionID: string, expand = false) {
       const composer = sessionComposer(sessionID)
       if (composer)
-        return expand ? expandPastedTextPlaceholders(composer.current.text, composer.current.pasted) : composer.current.text
+        return expand
+          ? expandPastedTextPlaceholders(composer.current.text, composer.current.pasted)
+          : composer.current.text
       const draft = stashedPrompt(sessionID)
       if (!draft) return undefined
       return expand ? expandPastedTextPlaceholders(draft.text, draft.pasted) : draft.text

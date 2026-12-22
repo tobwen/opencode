@@ -125,8 +125,7 @@ test("--continue with empty history opens a fresh session for the startup prompt
     if (/^\/api\/session\/ses_[^/]+\/(message|inbox|permission)$/.test(url.pathname))
       return json({ data: [], cursor: {} })
     if (/^\/api\/session\/ses_[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
-    if (/^\/api\/session\/ses_[^/]+\/prompt$/.test(url.pathname) && request.method === "POST")
-      return json({ data: {} })
+    if (/^\/api\/session\/ses_[^/]+\/prompt$/.test(url.pathname) && request.method === "POST") return json({ data: {} })
     return undefined
   })
   await using setup = run.setup

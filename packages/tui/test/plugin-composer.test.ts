@@ -1,11 +1,6 @@
 import { expect, test } from "bun:test"
 import { createComposerApi, createPluginContext, type Registry, type usePluginHost } from "../src/plugin/api"
-import {
-  registerComposer,
-  saveDraft,
-  stashedPrompt,
-  takeDraft,
-} from "../src/component/prompt/draft-stash"
+import { registerComposer, saveDraft, stashedPrompt, takeDraft } from "../src/component/prompt/draft-stash"
 import { emptyPrompt } from "../src/prompt/history"
 import type { PromptRef } from "../src/component/prompt"
 

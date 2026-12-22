@@ -343,11 +343,12 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
         const startupPrompt = startupArgs.prompt
           ? { text: startupArgs.prompt, files: [], agents: [], pasted: [] }
           : undefined
-        const startupRoute = startupArgs.fork || startupArgs.continue || startupArgs.sessionID
-          ? undefined
-          : startupArgs.newSessionID
-            ? { type: "session" as const, sessionID: startupArgs.newSessionID, prompt: startupPrompt }
-            : undefined
+        const startupRoute =
+          startupArgs.fork || startupArgs.continue || startupArgs.sessionID
+            ? undefined
+            : startupArgs.newSessionID
+              ? { type: "session" as const, sessionID: startupArgs.newSessionID, prompt: startupPrompt }
+              : undefined
 
         await render(() => {
           return (

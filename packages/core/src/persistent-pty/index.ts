@@ -381,13 +381,7 @@ const makeLayer = (options: Options = {}) =>
         // The daemon accepts input only from a controller attachment, so an unwatched terminal takes none.
         const attachmentID = controllers.get(id)
         if (!attachmentID) return null
-        const written = yield* input(
-          id,
-          attachmentID,
-          terminal.size.cols,
-          terminal.size.rows,
-          Buffer.from(data),
-        ).pipe(
+        const written = yield* input(id, attachmentID, terminal.size.cols, terminal.size.rows, Buffer.from(data)).pipe(
           Effect.as(true),
           Effect.catchTag("PersistentPty.NotFoundError", () => {
             if (current.get(sessionID) === id) current.delete(sessionID)

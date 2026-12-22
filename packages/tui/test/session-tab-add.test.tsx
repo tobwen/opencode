@@ -58,7 +58,10 @@ async function launch(options: { state?: string; tabs?: boolean; args?: Record<s
         // Anything but a created session is unknown to the server, exactly like the real API.
         if (!created.some((item) => item.id === scoped[1])) {
           missing.push(url.pathname)
-          return json({ _tag: "SessionNotFoundError", sessionID: scoped[1], message: `Session not found: ${scoped[1]}` }, { status: 404 })
+          return json(
+            { _tag: "SessionNotFoundError", sessionID: scoped[1], message: `Session not found: ${scoped[1]}` },
+            { status: 404 },
+          )
         }
         return json({ data: [] })
       }
@@ -68,7 +71,10 @@ async function launch(options: { state?: string; tabs?: boolean; args?: Record<s
         const record = created.find((item) => item.id === id)
         if (!record) {
           missing.push(url.pathname)
-          return json({ _tag: "SessionNotFoundError", sessionID: id, message: `Session not found: ${id}` }, { status: 404 })
+          return json(
+            { _tag: "SessionNotFoundError", sessionID: id, message: `Session not found: ${id}` },
+            { status: 404 },
+          )
         }
         return json({ data: sessionInfo(record) })
       }
@@ -110,7 +116,10 @@ test("removing an unused session asks once and never for the close", async () =>
 
   // Right-click the tab to reach its menu, then remove it.
   await setup.mockMouse.click((tabRow.lines[tabRow.row] ?? "").indexOf("New session"), tabRow.row, MouseButton.RIGHT)
-  const menu = rowOf(await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 100 }), "Remove session")
+  const menu = rowOf(
+    await setup.waitForFrame((frame) => frame.includes("Remove session"), { maxPasses: 100 }),
+    "Remove session",
+  )
   expect(menu.row).toBeGreaterThanOrEqual(0)
   await setup.mockMouse.click((menu.lines[menu.row] ?? "").indexOf("Remove session"), menu.row)
   const confirm = rowOf(

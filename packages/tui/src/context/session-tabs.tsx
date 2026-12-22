@@ -128,7 +128,9 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // Returns the write promise so exit cleanup can actually wait for the persist instead of awaiting void.
     function update(mutation: (draft: TabsState) => void) {
       const scope = config.tabs.scope
-      return updateStore((draft) => mutation(scope === "cwd" ? (draft.cwd[paths.cwd] ??= empty()) : draft.global)).catch(
+      return updateStore((draft) =>
+        mutation(scope === "cwd" ? (draft.cwd[paths.cwd] ??= empty()) : draft.global),
+      ).catch(
         // Failed writes lose only tab layout, but silence would hide tabs resetting every launch.
         (error) => console.error("Failed to persist session tabs", error),
       )
@@ -282,7 +284,6 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       ),
     )
 
-
     // An unused session is not a session: drop its tab at exit so the next start never
     // sees it. The load prune below is the crash safety net, but it writes asynchronously
     // and the tab prefetch would ask the server about the draft before that write lands.
@@ -348,8 +349,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     // the first connection slots and switches still render from a warm cache.
     const openTabSessions = createMemo(() =>
       state()
-        .tabs
-        // A draft tab left by a crash is pruned at load; until that write lands it must
+        .tabs// A draft tab left by a crash is pruned at load; until that write lands it must
         // not be synced, or the request 404s for a session that never existed.
         .filter((tab) => !tab.ephemeral)
         .map((tab) => tab.sessionID)
@@ -550,7 +550,8 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
           const index = state().tabs.findIndex((tab) => tab.sessionID === target)
           const tab = state().tabs[index]
           // A deleted session stays gone; offering it in recently closed would reopen a dead tab.
-          if (tab && !data.session.missing(target)) setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
+          if (tab && !data.session.missing(target))
+            setClosedTabs((entries) => recordClosedSessionTab(entries, tab, index))
           remove(target, true)
         }
         // Every close path lands here, so the confirmation is asked once instead of per caller.

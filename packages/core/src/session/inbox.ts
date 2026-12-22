@@ -460,7 +460,10 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
    * Only the "input" scope may fall through to one queued input.
    */
   const promote = Effect.fn("SessionInbox.promote")((sessionID: SessionSchema.ID, scope: Promotable) =>
-    serialized(sessionID, promoteUnlocked(db, bus, sessionID, scope, (inboxID) => heldItem(sessionID, inboxID))),
+    serialized(
+      sessionID,
+      promoteUnlocked(db, bus, sessionID, scope, (inboxID) => heldItem(sessionID, inboxID)),
+    ),
   )
 
   return {
@@ -875,7 +878,10 @@ export const promote = Effect.fn("SessionInbox.promote")(function* (
   scope: Promotable,
 ) {
   const inbox = yield* Service
-  return yield* inbox.serialized(sessionID, promoteUnlocked(db, bus, sessionID, scope, (inboxID) => inbox.heldItem(sessionID, inboxID)))
+  return yield* inbox.serialized(
+    sessionID,
+    promoteUnlocked(db, bus, sessionID, scope, (inboxID) => inbox.heldItem(sessionID, inboxID)),
+  )
 })
 
 const pending = (db: DatabaseService, sessionID: SessionSchema.ID) =>

@@ -489,9 +489,7 @@ export function Prompt(props: PromptProps) {
       return (
         item.type === "assistant" &&
         item.content.some(
-          (part) =>
-            part.type === "tool" ||
-            ((part.type === "text" || part.type === "reasoning") && part.text.trim()),
+          (part) => part.type === "tool" || ((part.type === "text" || part.type === "reasoning") && part.text.trim()),
         )
       )
     })
@@ -1579,7 +1577,9 @@ export function Prompt(props: PromptProps) {
       const send = () => client.api.session.shell({ sessionID: target, command: inputText, hidden: entry.shellHidden })
       // A shell command also needs the session to exist server-side.
       const gate = newSession?.gate ?? data.session.ensure(target)
-      void gate.then(send).catch((error) => (newSession ? newSession.recover(error) : fail("Failed to run shell command", error)))
+      void gate
+        .then(send)
+        .catch((error) => (newSession ? newSession.recover(error) : fail("Failed to run shell command", error)))
       setStore("mode", "normal")
     } else if (slashHead && isCommand) {
       const send = async () => {
