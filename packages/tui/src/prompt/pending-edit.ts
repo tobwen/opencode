@@ -143,6 +143,9 @@ export function createPendingEdit(input: PendingEditSession) {
     const box = input.composer()
     if (!box) return false
     starting = true
+    // A cancel/dispose during the awaits below bumps flight; re-checking it keeps a disposed session from
+    // resurrecting this edit (with its hold) once the restore resolves.
+    const attempt = ++flight
     try {
       // Delivery of the edited pending prompt waits at its boundary until the edit is done. Without the hold the
       // prompt could be delivered while the composer still holds it, so a rejected hold cancels the attempt.
@@ -150,6 +153,10 @@ export function createPendingEdit(input: PendingEditSession) {
         await input.hold({ held: true, inboxID: item.id, delivery: item.delivery })
       } catch (error) {
         input.notify(`failed to hold the pending prompt: ${errorMessage(error)}`, "error")
+        return false
+      }
+      if (attempt !== flight) {
+        releaseHold({ inboxID: item.id, delivery: item.delivery })
         return false
       }
       const stash = clone(box.read())
@@ -160,6 +167,10 @@ export function createPendingEdit(input: PendingEditSession) {
         // The hold is already taken: give it back, or the prompt stays blocked until its timeout.
         releaseHold({ inboxID: item.id, delivery: item.delivery })
         input.notify(`failed to load the pending prompt: ${errorMessage(error)}`, "error")
+        return false
+      }
+      if (attempt !== flight) {
+        releaseHold({ inboxID: item.id, delivery: item.delivery })
         return false
       }
       // The host's composer may be gone while the images were read back.
@@ -186,11 +197,11 @@ export function createPendingEdit(input: PendingEditSession) {
 
   /** Ends the edit and puts back what the composer held before it. */
   const cancel = () => {
+    // Invalidate first, even when no edit is armed yet: a `start()` still restoring the prompt re-checks
+    // flight after its awaits and must not resurrect the edit (or leak its hold) after this cancel.
+    flight++
     const state = editing()
     if (!state) return
-    // Invalidate any in-flight replace/delete first: it re-checks `flight` before every server write and
-    // withdraws whatever copies it already admitted, instead of finishing a swap the user just cancelled.
-    flight++
     setEditing(undefined)
     releaseHold(state)
     input.composer()?.write(clone(state.stash))
@@ -322,11 +333,22 @@ export function createPendingEdit(input: PendingEditSession) {
           ),
         )
         return failure
+        return failure
+      }
+      // Withdraws admitted copies and names a failure instead of swallowing it: a copy that stays queued
+      // delivers its (possibly stale) text later, which the user must hear about.
+      const withdrawCopies = async () => {
+        const failure = await withdraw()
+        if (failure)
+          input.notify(
+            `failed to withdraw the already-admitted copies: ${errorMessage(failure)} - they may still be queued`,
+            "error",
+          )
       }
 
       for (const item of suffix) {
         if (stale()) {
-          await withdraw()
+          await withdrawCopies()
           return
         }
         const replacement =
@@ -346,7 +368,7 @@ export function createPendingEdit(input: PendingEditSession) {
         try {
           await input.admit(replacement)
         } catch (error) {
-          await withdraw()
+          await withdrawCopies()
           if (!stale()) input.notify(`failed to update the pending prompt: ${errorMessage(error)}`, "error")
           return
         }
@@ -354,15 +376,28 @@ export function createPendingEdit(input: PendingEditSession) {
       }
 
       // Every copy is in, so the originals must go, last first, or the queue holds both.
+
+      // Every copy is in, so the originals must go, last first, or the queue holds both.
       // The server answers 204 for an item it already delivered, so the only honest test is the pending list:
       // the edited original missing means the model took it before the swap.
       if (stale()) {
-        await withdraw()
+        await withdrawCopies()
         return
       }
-      const afterAdmit = await input.list()
+      let afterAdmit: Awaited<ReturnType<typeof input.list>>
+      try {
+        afterAdmit = await input.list()
+      } catch (error) {
+        // Without the pending list the swap cannot be finished safely: withdraw the copies again (best
+        // effort, failures named by the helper) and keep the edit open instead of leaving copies queued
+        // next to the originals.
+        await withdrawCopies()
+        if (!stale())
+          input.notify(`failed to check the pending prompts after admitting the edited copy: ${errorMessage(error)}`, "error")
+        return
+      }
       if (stale()) {
-        await withdraw()
+        await withdrawCopies()
         return
       }
       const deliveredMeanwhile = !afterAdmit.some((item) => item.id === state.inboxID)
@@ -385,7 +420,13 @@ export function createPendingEdit(input: PendingEditSession) {
           ),
       )
 
-      if (stale()) return
+      if (stale()) {
+        // The originals are already withdrawn and the copies admitted: the cancel came too late to undo the
+        // swap. Say so instead of silently leaving the edited text queued under a restored stash.
+        input.notify("the edit was already applied - cancelling came too late, the edited text replaced the original", "info")
+        if (failure) input.notify(`failed to withdraw a replaced pending prompt: ${errorMessage(failure)}`, "error")
+        return
+      }
       setEditing(undefined)
       ended = true
       if (failure) {
@@ -438,14 +479,19 @@ export function createPendingEdit(input: PendingEditSession) {
         return "handled"
       }
       // Unchanged steered edit: keep steering the original, like an empty submit steers the first one.
+      // Guarded by flight like the other async endings: a cancel during the await (and a new edit started
+      // after it) must not let this branch end the new edit or release the wrong hold.
+      const attempt = ++flight
       try {
         await input.setDelivery(state.inboxID, "steer")
       } catch (error) {
         // The prompt stays queued. Say so and keep the edit open, so the user can retry or cancel instead of
         // believing the submit went through.
-        input.notify(`failed to steer the pending prompt: ${errorMessage(error)}`, "error")
+        if (attempt === flight)
+          input.notify(`failed to steer the pending prompt: ${errorMessage(error)}`, "error")
         return "handled"
       }
+      if (attempt !== flight) return "handled"
       setEditing(undefined)
       releaseHold(state)
       restoreStash(state, content.text)
