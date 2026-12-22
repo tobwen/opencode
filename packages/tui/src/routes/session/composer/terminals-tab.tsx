@@ -5,6 +5,7 @@ import { useSessionTerminals } from "../../../context/session-terminals"
 import { useClient } from "../../../context/client"
 import { useTheme } from "../../../context/theme"
 import { useToast } from "../../../ui/toast"
+import { errorMessage } from "../../../util/error"
 import { useComposerTab } from "./context"
 
 export function TerminalsTab(props: { sessionID: string; visibleTerminalID?: string }) {
@@ -16,6 +17,9 @@ export function TerminalsTab(props: { sessionID: string; visibleTerminalID?: str
   const shortcuts = Keymap.useShortcuts()
   const allCommands = Keymap.useCommands()
   const failure = () => toast.show({ variant: "error", message: "Unable to load terminal" })
+  // Killing is not loading: reuse of the load message would blame the wrong step and drop the cause.
+  const killFailure = (error: unknown) =>
+    toast.show({ variant: "error", message: `Failed to kill terminal: ${errorMessage(error)}` })
   const [selected, setSelected] = createSignal<number>()
   const session = () => terminals.get(props.sessionID)
   const entries = () => session()?.terminals ?? []
@@ -29,16 +33,22 @@ export function TerminalsTab(props: { sessionID: string; visibleTerminalID?: str
       id: "terminals",
       label: "Terminals",
       paneHint: () => {
-        const id = selectedTerminal()?.id
+        const terminal = selectedTerminal()
         // Nothing to toggle without a visible terminal, and the row the user picked is the one that closes.
-        if (!id) return undefined
+        if (!terminal) return undefined
         // The command title flips between hide and show, so read it live instead of hard-coding a label.
         const title = allCommands().find((command) => command.id === "terminal.toggle")?.title
         if (!title) return undefined
         return {
           label: title.toLowerCase(),
           shortcut: shortcuts.get("terminal.toggle") ?? "",
-          command: "terminal.toggle",
+          // Toggle the picked row itself: bare `terminal.toggle` would hide the pane or show the last
+          // terminal instead, which is a different terminal than the one the hint promises.
+          action: () => {
+            if (terminal.id === props.visibleTerminalID)
+              void terminals.selectTerminal(props.sessionID, null).catch(failure)
+            else void terminals.selectTerminal(props.sessionID, terminal.id).catch(failure)
+          },
         }
       },
       // The trailing entry creates a terminal, so it has nothing to kill.
@@ -110,7 +120,7 @@ export function TerminalsTab(props: { sessionID: string; visibleTerminalID?: str
           const terminal = selectedTerminal()
           if (!terminal) return
           // Removing publishes persistent-pty.removed, which refreshes the list and drops the selection.
-          client.api.experimental.persistentPty.remove({ ptyID: terminal.id }).catch(failure)
+          client.api.experimental.persistentPty.remove({ ptyID: terminal.id }).catch(killFailure)
         },
       },
     ],

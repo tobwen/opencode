@@ -1646,6 +1646,8 @@ SessionMessageAssistantFinish {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionMessageAssistantRetry {
     pub attempt: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<i64>,
     #[serde(serialize_with = "crate::ser::number")]
     pub at: f64,
     pub error: SessionStructuredError,
@@ -4725,6 +4727,8 @@ pub struct SessionRetryScheduledData {
     #[serde(rename = "assistantMessageID")]
     pub assistant_message_id: SessionMessageID,
     pub attempt: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<i64>,
     pub at: i64,
     pub error: SessionStructuredError,
 }

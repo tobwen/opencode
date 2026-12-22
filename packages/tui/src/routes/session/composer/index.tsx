@@ -162,7 +162,7 @@ export function Composer(props: ComposerProps) {
                     <ComposerHintText
                       label={hint.label}
                       shortcut={hint.shortcut}
-                      onRun={hint.command ? () => keymap.dispatch(hint.command!) : undefined}
+                      onRun={hint.action ?? (hint.command ? () => keymap.dispatch(hint.command!) : undefined)}
                     />
                   )}
                 </For>
@@ -175,7 +175,7 @@ export function Composer(props: ComposerProps) {
                   <ComposerHintText
                     label={hint().label}
                     shortcut={hint().shortcut}
-                    onRun={hint().command ? () => keymap.dispatch(hint().command!) : undefined}
+                    onRun={hint().action ?? (hint().command ? () => keymap.dispatch(hint().command!) : undefined)}
                   />
                 )}
               </Show>

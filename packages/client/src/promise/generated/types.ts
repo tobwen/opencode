@@ -737,7 +737,12 @@ export type SessionMessageAssistantReasoning = {
 
 export type ToolContent = ToolTextContent | ToolFileContent
 
-export type SessionMessageAssistantRetry = { attempt: number; at: number; error: SessionStructuredError }
+export type SessionMessageAssistantRetry = {
+  attempt: number
+  budget?: number
+  at: number
+  error: SessionStructuredError
+}
 
 export type SessionMessageCompactionFailed = {
   type: "compaction"
@@ -2015,6 +2020,7 @@ export type SessionRetryScheduled = {
     sessionID: SessionID
     assistantMessageID: SessionMessageID
     attempt: number
+    budget?: number
     at: number
     error: SessionStructuredError
   }

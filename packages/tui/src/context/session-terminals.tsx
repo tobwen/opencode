@@ -5,6 +5,7 @@ import { useClient } from "./client"
 import { useData } from "./data"
 import { useEvent } from "./event"
 import { useStorage } from "./storage"
+import { useLog } from "./log"
 
 type SessionTerminalsState = {
   sessions: Record<string, string | null>
@@ -21,6 +22,7 @@ export const {
     const client = useClient()
     const data = useData()
     const event = useEvent()
+    const log = useLog()
     const [available, setAvailable] = createSignal(false)
     const [focus, setFocus] = createSignal<string>()
     // Input written before a terminal's pane mounts waits here; the pane drains it when it attaches.
@@ -64,7 +66,7 @@ export const {
         event.on(type, (evt) => {
           if (!available() || !terminals[evt.data.sessionID]) return
           void refresh(evt.data.sessionID).catch((error) =>
-            console.error("Failed to refresh persistent terminal panes", error),
+            log.error("Failed to refresh persistent terminal panes", { error }),
           )
         }),
       )
@@ -76,7 +78,7 @@ export const {
         const { sessionID, ptyID } = evt.data
         void refresh(sessionID)
           .then(() => selectTerminal(sessionID, ptyID, { focus: false }))
-          .catch((error) => console.error("Failed to show the persistent terminal of the session", error))
+          .catch((error) => log.error("Failed to show the persistent terminal of the session", { error }))
       }),
     )
     // The event stream opens with server.connected, so this runs for the first connection and every reconnect.
@@ -90,13 +92,13 @@ export const {
             if (!available()) return
             Object.keys(terminals).forEach((sessionID) => {
               void refresh(sessionID).catch((error) =>
-                console.error("Failed to refresh persistent terminal panes", error),
+                log.error("Failed to refresh persistent terminal panes", { error }),
               )
             })
           })
           .catch((error) => {
             setAvailable(false)
-            console.error("Failed to read server terminal support", error)
+            log.error("Failed to read server terminal support", { error })
           })
           .finally(initial.resolve)
       }),

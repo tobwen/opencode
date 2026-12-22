@@ -212,6 +212,15 @@ export const settings: Setting[] = [
     keywords: ["ask before closing a tab", "confirmation", "close"],
   },
   {
+    title: "Confirm default",
+    category: "Dialog",
+    path: ["dialog", "confirm_default"],
+    description: "Which button a confirmation dialog preselects",
+    default: "cancel",
+    values: ["cancel", "confirm"],
+    keywords: ["default button", "confirmation", "preselect"],
+  },
+  {
     title: "Layout",
     category: "Diffs",
     path: ["diffs", "view"],

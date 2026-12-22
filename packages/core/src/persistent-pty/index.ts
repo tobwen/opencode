@@ -274,8 +274,10 @@ const makeLayer = (options: Options = {}) =>
         return terminal
       })
 
-      // Sends a terminal command that answers "ok" and marks the terminal as its session's current one.
-      const command = (id: Pty.ID, op: string, body: object) =>
+      // Sends a terminal command that answers "ok". Most commands (resize/control/input from an attached
+      // client) also mark the terminal as its session's current one; a write-through (`writeCurrent`) must
+      // not, or it would silently reselect the terminal it wrote to over the one the user just attached.
+      const command = (id: Pty.ID, op: string, body: object, select = true) =>
         Effect.gen(function* () {
           const known = sessions.get(id)
           const sessionID = known ?? (yield* get(id)).sessionID
@@ -286,7 +288,7 @@ const makeLayer = (options: Options = {}) =>
             ),
           )
           if (response.type !== "ok") return yield* unexpected(response)
-          current.set(sessionID, id)
+          if (select) current.set(sessionID, id)
         })
 
       const resize = (id: Pty.ID, cols: number, rows: number, attachmentID?: string) =>
@@ -296,12 +298,18 @@ const makeLayer = (options: Options = {}) =>
         command(id, "control", { attachment_id: attachmentID, cols, rows })
 
       const input = (id: Pty.ID, attachmentID: string, cols: number, rows: number, data: Uint8Array) =>
-        command(id, "input", {
-          attachment_id: attachmentID,
-          cols,
-          rows,
-          data_base64: Buffer.from(data).toString("base64"),
-        })
+        command(
+          id,
+          "input",
+          {
+            attachment_id: attachmentID,
+            cols,
+            rows,
+            data_base64: Buffer.from(data).toString("base64"),
+          },
+          // Only writeCurrent sends input, and it must not change the session's selection.
+          false,
+        )
 
       const rename = Effect.fn("PersistentPty.rename")(function* (id: Pty.ID, title: string | null) {
         const terminal = yield* get(id)
@@ -331,6 +339,8 @@ const makeLayer = (options: Options = {}) =>
         const terminal = yield* get(id).pipe(Effect.catchTag("PersistentPty.NotFoundError", () => Effect.succeed(null)))
         if (!terminal || terminal.sessionID !== sessionID) {
           if (current.get(sessionID) === id) current.delete(sessionID)
+          // The terminal is gone (or belongs elsewhere): its controller entry is stale with it.
+          controllers.delete(id)
           return null
         }
         return terminal
@@ -391,7 +401,16 @@ const makeLayer = (options: Options = {}) =>
       })
 
       const remove = Effect.fn("PersistentPty.remove")(function* (id: Pty.ID) {
-        const terminal = yield* get(id)
+        const terminal = yield* get(id).pipe(
+          Effect.catchTag("PersistentPty.NotFoundError", (error) =>
+            // The terminal is already gone in the daemon: still drop its controller and current pointer, or
+            // they leak for the process lifetime. The caller sees the same NotFound as before.
+            Effect.sync(() => {
+              controllers.delete(id)
+              for (const [sessionID, currentID] of current) if (currentID === id) current.delete(sessionID)
+            }).pipe(Effect.andThen(Effect.fail(error))),
+          ),
+        )
         const response = yield* request(daemon, { op: "terminate", id: fromID(id) })
         if (response.type !== "ok") return yield* unexpected(response)
         if (current.get(terminal.sessionID) === id) current.delete(terminal.sessionID)

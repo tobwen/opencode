@@ -51,6 +51,7 @@ import { marqueeCycleWidth, marqueeOverflows, marqueeTextParts } from "../util/m
 import { useDialog } from "../ui/dialog"
 import { DialogConfirm } from "../ui/dialog-confirm"
 import { useToast } from "../ui/toast"
+import { errorMessage } from "../util/error"
 import { DialogSessionRename } from "./dialog-session-rename"
 import { Keymap } from "../context/keymap"
 import "./spinner-renderable"
@@ -399,7 +400,9 @@ function TabContextMenu(props: { state: TabContextMenuState; tabs: SessionTabsCo
           // The removal was the confirmation, so the tab closes without asking again.
           void deleteSession(client, data, sessionID)
             .then(() => props.tabs.close(sessionID))
-            .catch(toast.error)
+            .catch((error) =>
+              toast.show({ title: "Failed to remove session", message: errorMessage(error), variant: "error" }),
+            )
         }}
       />
     ))

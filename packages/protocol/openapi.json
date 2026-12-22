@@ -29912,6 +29912,11 @@
             "maximum": 9007199254740991,
             "exclusiveMinimum": 0
           },
+          "budget": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
           "at": {
             "type": "number"
           },
@@ -36463,6 +36468,11 @@
                 "$ref": "#/components/schemas/Session.Message.ID"
               },
               "attempt": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "budget": {
                 "type": "integer",
                 "maximum": 9007199254740991,
                 "exclusiveMinimum": 0

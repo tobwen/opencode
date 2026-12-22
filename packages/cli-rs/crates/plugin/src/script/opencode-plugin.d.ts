@@ -3788,6 +3788,7 @@ declare module "opencode:plugin" {
 
   export type SessionMessageAssistantRetry = {
     attempt: number
+    budget?: number
     at: number
     error: SessionStructuredError
   }
@@ -4065,6 +4066,7 @@ declare module "opencode:plugin" {
     sessionID: SessionID
     assistantMessageID: SessionMessageID
     attempt: number
+    budget?: number
     at: number
     error: SessionStructuredError
   }>

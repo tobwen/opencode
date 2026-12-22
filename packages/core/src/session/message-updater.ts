@@ -425,6 +425,7 @@ export function update(adapter: Adapter, event: SessionEvent.DurableEvent): Effe
       return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
         draft.retry = {
           attempt: event.data.attempt,
+          budget: event.data.budget,
           at: DateTime.makeUnsafe(event.data.at),
           error: castDraft(event.data.error),
         }

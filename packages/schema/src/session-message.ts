@@ -218,6 +218,8 @@ export type AssistantContentEncoded = typeof AssistantContentEncoded.Type
 export interface AssistantRetry extends Schema.Schema.Type<typeof AssistantRetry> {}
 export const AssistantRetry = Schema.Struct({
   attempt: PositiveInt,
+  // The retry budget in effect for this attempt, when the scheduling event carried one.
+  budget: PositiveInt.pipe(optional),
   at: DateTimeUtcFromMillis,
   error: SessionError.Error,
 }).annotate({ identifier: "Session.Message.Assistant.Retry" })

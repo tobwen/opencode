@@ -1455,7 +1455,8 @@ export function Session(props: {
         if (seconds === 0) setWaitDeadline(undefined)
         void client.api.session.pause({ sessionID: route.sessionID, seconds }).catch((error) => {
           setWaitDeadline(undefined)
-          toast.error(error)
+          // The dialog is already closed, so a bare error would not say which action failed.
+          toast.show({ title: "Failed to set wait", message: errorMessage(error), variant: "error" })
         })
       },
     },
@@ -3228,7 +3229,8 @@ function AssistantRetry(props: { retry: SessionMessageAssistant["retry"] }) {
       {(retry) => (
         <box paddingLeft={3}>
           <text fg={theme.text.feedback.warning.base}>
-            ⚠ {seconds() > 0 ? `Retrying in ${seconds()}s` : "Retry due"} · attempt {retry().attempt} ·{" "}
+            ⚠ {seconds() > 0 ? `Retrying in ${seconds()}s` : "Retry due"} ·{" "}
+            {retry().budget ? `attempt ${retry().attempt} of ${retry().budget}` : `attempt ${retry().attempt}`} ·{" "}
             {retry().error.message}
           </text>
         </box>

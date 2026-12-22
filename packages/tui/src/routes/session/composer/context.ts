@@ -5,6 +5,11 @@ export interface ComposerHint {
   shortcut: string
   /** Set when the hint maps to a keymap command, so the footer can run it on click. */
   command?: string
+  /**
+   * Runs on click instead of dispatching `command`, for hints that act on a specific item
+   * (e.g. the selected terminal) rather than on whatever the bare command would target.
+   */
+  action?: () => void
 }
 
 export interface ComposerTab {

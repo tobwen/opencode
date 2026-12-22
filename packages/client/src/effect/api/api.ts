@@ -1368,6 +1368,7 @@ export type ExperimentalSessionLogOutput =
             readonly sessionID: Session.ID
             readonly assistantMessageID: SessionMessage.ID
             readonly attempt: number
+            readonly budget?: number | undefined
             readonly at: number
             readonly error: {
               readonly type: string
