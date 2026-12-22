@@ -824,31 +824,68 @@ async function openEventStream(base: string) {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let pending = ""
+  let finished: Error | undefined
+  // One pump owns the reader for the stream's lifetime and buffers every chunk. Racing a fresh
+  // `reader.read()` per `next()` call would let a timed-out call's losing read swallow a chunk that
+  // nobody then sees, so events could vanish between calls and absence assertions could pass falsely.
+  const waiters = new Set<() => void>()
+  const wakeAll = () => {
+    for (const wake of [...waiters]) wake()
+  }
+  void (async () => {
+    try {
+      while (true) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        pending += decoder.decode(chunk.value, { stream: true })
+        wakeAll()
+      }
+    } catch (error) {
+      finished = error instanceof Error ? error : new Error(String(error))
+    } finally {
+      finished ??= new Error("Persistent PTY event stream closed")
+      wakeAll()
+    }
+  })()
+  const takeFrame = () => {
+    const boundary = pending.indexOf("\n\n")
+    if (boundary === -1) return undefined
+    const frame = pending.slice(0, boundary)
+    pending = pending.slice(boundary + 2)
+    const data = frame
+      .split("\n")
+      .find((line) => line.startsWith("data: "))
+      ?.slice(6)
+    if (!data) return null
+    const event: unknown = JSON.parse(data)
+    return isRecord(event) ? event : null
+  }
   return {
     // With a timeout, returns undefined once the window passes, so a missing event can be asserted.
     async next(type: string, timeout?: number) {
       const deadline = timeout === undefined ? undefined : Date.now() + timeout
       while (true) {
-        const boundary = pending.indexOf("\n\n")
-        if (boundary !== -1) {
-          const frame = pending.slice(0, boundary)
-          pending = pending.slice(boundary + 2)
-          const data = frame
-            .split("\n")
-            .find((line) => line.startsWith("data: "))
-            ?.slice(6)
-          if (!data) continue
-          const event: unknown = JSON.parse(data)
-          if (isRecord(event) && event.type === type) return event
-          continue
-        }
-        const chunk =
-          deadline === undefined
-            ? await reader.read()
-            : await Promise.race([reader.read(), Bun.sleep(Math.max(1, deadline - Date.now())).then(() => undefined)])
-        if (chunk === undefined) return undefined
-        if (chunk.done) throw new Error(`Persistent PTY event stream closed before ${type}`)
-        pending += decoder.decode(chunk.value, { stream: true })
+        const event = takeFrame()
+        if (event?.type === type) return event
+        if (event !== undefined) continue
+        if (finished) throw finished
+        const remaining = deadline === undefined ? undefined : deadline - Date.now()
+        if (remaining !== undefined && remaining <= 0) return undefined
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            waiters.delete(wake)
+            if (timer) clearTimeout(timer)
+            resolve()
+          }
+          const timer =
+            remaining === undefined
+              ? undefined
+              : setTimeout(() => {
+                  waiters.delete(wake)
+                  resolve()
+                }, remaining)
+          waiters.add(wake)
+        })
       }
     },
     close: () => reader.cancel(),
