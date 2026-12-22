@@ -127,7 +127,7 @@ for (const fixture of [
           },
           lastStep: fixture.lastStep,
           retry: (_cause, _error, retry) =>
-            Effect.succeed(retry ? { retry: true, attempt: 2, delay: 0 } : { retry: false }),
+            Effect.succeed(retry ? { retry: true, attempt: 2, budget: 10, delay: 0 } : { retry: false }),
           recoverContinuation: true,
           recoverOverflow: Effect.succeed(false),
           recoverSignature: Effect.succeed(false),

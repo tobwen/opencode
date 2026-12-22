@@ -61,6 +61,7 @@ export const make = Effect.fn("Session.make")(function* () {
   const instances = yield* Instance.Service
   const execution = yield* SessionExecution.Service
   const admission = yield* SessionInbox.Service
+  const pauses = yield* SessionPause.Service
   const fs = yield* FSUtil.Service
   const scope = yield* Scope.Scope
 
@@ -175,20 +176,27 @@ export const make = Effect.fn("Session.make")(function* () {
     (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID) => mutatePending(sessionID, inboxID, admission.queue),
     Effect.uninterruptible,
   )
-  /** Holds pending steer delivery while a client edits one; not persisted, a restart releases it. */
-  const holdInbox = Effect.fn("Session.holdInbox")(
-    (input: {
-      readonly sessionID: SessionSchema.ID
-      readonly held: boolean
-      readonly inboxID: SessionMessage.ID
-      readonly delivery: SessionInbox.Delivery
-    }) =>
-      Effect.sync(() =>
-        input.held
-          ? SessionInbox.hold(input.sessionID, input.inboxID, input.delivery)
-          : SessionInbox.release(input.sessionID, input.inboxID),
-      ),
-  )
+  /**
+   * Holds pending delivery while a client edits one prompt; not persisted, a restart releases it. Holding a
+   * prompt that is not pending (unknown session, unknown or already delivered item, wrong delivery) fails with
+   * NotFound instead of leaving a hold no cleanup path can ever reach; releasing never fails, so a client can
+   * always drop a hold it may have lost track of.
+   */
+  const holdInbox = Effect.fn("Session.holdInbox")(function* (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly held: boolean
+    readonly inboxID: SessionMessage.ID
+    readonly delivery: SessionInbox.Delivery
+  }) {
+    yield* get(input.sessionID)
+    if (!input.held) yield* admission.release(input.sessionID, input.inboxID)
+    else {
+      const pending = yield* admission.list(input.sessionID)
+      const item = pending.find((entry) => entry.id === input.inboxID && entry.delivery === input.delivery)
+      if (!item) return yield* new NotFoundError({ sessionID: input.sessionID })
+      yield* admission.hold(input.sessionID, input.inboxID, input.delivery)
+    }
+  })
   /**
    * Pauses the session's next boundary (the `/wait` command); 0 resumes at once. Not persisted.
    *
@@ -197,12 +205,22 @@ export const make = Effect.fn("Session.make")(function* () {
    */
   const pauseSession = Effect.fn("Session.pauseSession")(function* (sessionID: SessionSchema.ID, seconds: number) {
     yield* get(sessionID)
-    const result = yield* SessionPause.pause(sessionID, seconds)
+    const result = yield* pauses.pause(sessionID, seconds)
     // Replace a queued wait rather than stacking two: the newest request is the one the user means.
     yield* admission.cancelWaits(sessionID)
     if (seconds <= 0) return
-    if (result.restarted) yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds })
-    yield* admission.admitWait({ sessionID, seconds, delivery: "queue" }).pipe(Effect.ignore)
+    if (result.restarted) {
+      // The running pause was already replaced above and its queued item was just cancelled: admitting a new one
+      // would count the same wait a second time when the restarted countdown ends. Announce it and stop here.
+      yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds })
+      return
+    }
+    yield* admission.admitWait({ sessionID, seconds, delivery: "queue" }).pipe(
+      // A wait item another path consumed first is a harmless race. Any other failure would leave the pause armed
+      // without its visible inbox item, so disarm it again instead of reporting a wait that will not happen.
+      Effect.catchTag("SessionInbox.LifecycleConflict", () => Effect.void),
+      Effect.tapError(() => pauses.pause(sessionID, 0)),
+    )
   })
   const prompt = Effect.fn("Session.prompt")(
     (sessionID: SessionSchema.ID, input: PromptRequest, onAccepted?: Effect.Effect<void>) =>
@@ -364,10 +382,11 @@ export const make = Effect.fn("Session.make")(function* () {
     (sessionID: SessionSchema.ID, options?: { readonly resume?: boolean }) =>
       Effect.uninterruptible(
         Effect.gen(function* () {
-          // An interrupt outranks a wait: without this cleanup, a running countdown holds the
-          // interrupt until its deadline (the runner's mask defers the fiber signal), and an
-          // armed or queued wait would re-arm at the boundary the interrupt resumes into.
-          yield* SessionPause.pause(sessionID, 0)
+          // Cancel the wait as an interrupt first: the wake-up alone looks like `/wait 0` resuming the work,
+          // but the waiting fiber must fail instead of falling through to the next boundary and running the
+          // model. `pauses.interrupt` records that distinction before waking anyone (see SessionPause).
+          yield* pauses.interrupt(sessionID)
+          // An armed or queued wait would otherwise re-arm at the boundary the interrupt resumes into.
           yield* admission.cancelWaits(sessionID)
           return yield* execution.interrupt(sessionID, options)
         }),

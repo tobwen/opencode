@@ -35,6 +35,14 @@ const failed = new Set<SessionSchema.ID>()
 /** Whether the last attempt for this session failed, so the next turn should try again. */
 export const failedFor = (sessionID: SessionSchema.ID) => failed.has(sessionID)
 
+/**
+ * Forgets a failed attempt, e.g. when its session is removed. Without this the set grows for the process
+ * lifetime with one entry per session that ever failed to get a title.
+ */
+export const forget = (sessionID: SessionSchema.ID) => {
+  failed.delete(sessionID)
+}
+
 export interface Interface {
   /** Generates an initial title or regenerates one from bounded conversation history. */
   readonly generate: (sessionID: SessionSchema.ID) => Effect.Effect<void>
@@ -71,11 +79,14 @@ export const layer = Layer.effect(
     const inFlight = new Map<SessionSchema.ID, Set<{ renamed: boolean }>>()
     // Location layers are rebuilt; remove the projector with this layer so it does not outlive it.
     const unproject = yield* bus.project(SessionEvent.Renamed, (event) =>
-      Effect.sync(() =>
+      Effect.sync(() => {
+        // Any rename ends the retry: the session has a title now, whether the user set it or a generation
+        // just published it (that path already cleared the flag, so deleting again is a no-op there).
+        failed.delete(event.data.sessionID)
         inFlight.get(event.data.sessionID)?.forEach((watch) => {
           watch.renamed = true
-        }),
-      ),
+        })
+      }),
     )
     yield* Effect.addFinalizer(() => unproject)
 
@@ -122,9 +133,12 @@ export const layer = Layer.effect(
           }
           return Effect.void
         }),
-        Effect.catchTag("AI.Error", () =>
-          Effect.sync(() => {
+        // The failure is swallowed into the retry set below, but it must stay diagnosable: without this log a
+        // provider or quota problem would leave the session untitled with no trace of why.
+        Effect.catchTag("AI.Error", (error) =>
+          Effect.gen(function* () {
             failed = true
+            yield* Effect.logWarning("session title generation failed", { sessionID: input.session.id, error: error.message })
           }),
         ),
         Effect.onInterrupt(() => recordUsage.pipe(Effect.asVoid)),
@@ -155,9 +169,15 @@ export const layer = Layer.effect(
           }),
       )
       const session = yield* store.get(sessionID)
-      if (!session) return
+      if (!session) {
+        failed.delete(sessionID)
+        return
+      }
       const firstUser = yield* SessionHistory.firstUserMessage(db, session.id)
-      if (!firstUser) return
+      if (!firstUser) {
+        failed.delete(sessionID)
+        return
+      }
       const currentTitle = session.title && !isUntitled(session) ? session.title : undefined
       const text = currentTitle
         ? yield* store.context(session.id).pipe(
@@ -183,14 +203,20 @@ export const layer = Layer.effect(
           )
         : messagePrompt(firstUser.text)
       const selection = yield* context.selectTitle(session)
-      if (!selection) return
+      if (!selection) {
+        failed.delete(sessionID)
+        return
+      }
       const title =
         (yield* attempt({ session, agent: selection.agent, text, model: selection.selected })) ??
         (selection.primary && !isDeepStrictEqual(selection.selected.ref, selection.primary.ref)
           ? yield* attempt({ session, agent: selection.agent, text, model: selection.primary })
           : undefined)
       if (!title) {
-        failed.add(sessionID)
+        // A rename that landed while this attempt ran wins over the failed attempt: the session has a title
+        // now, so there is nothing left to retry and the next turn must not overwrite the user's choice.
+        if (watch.renamed) failed.delete(sessionID)
+        else failed.add(sessionID)
         return
       }
       failed.delete(sessionID)

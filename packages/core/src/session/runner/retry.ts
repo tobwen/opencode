@@ -24,6 +24,8 @@ interface Input {
 export interface Decision {
   readonly retry: true
   readonly attempt: number
+  // The budget this attempt counts against, so the UI can show "attempt N of M" and the user can see the end.
+  readonly budget: number
   readonly delay: number
 }
 
@@ -46,13 +48,16 @@ export const policy = (sessionID: SessionSchema.ID) =>
         }
         yield* input.hook(event)
         if (!event.decision.retry) return event.decision
-        // Hooks only raise the budget; lowering it would silently disable another plugin's retries.
-        if (event.decision.retries !== undefined) retries = Math.max(retries, event.decision.retries)
+        // Hooks only raise the budget; lowering it would silently disable another plugin's retries. A hook that
+        // reports a non-finite budget (NaN, Infinity) would poison the comparison below (`Math.max` with NaN is
+        // NaN, and every `attempt >= NaN` is false), which turns the cap into unlimited retries — ignore those.
+        if (event.decision.retries !== undefined && Number.isFinite(event.decision.retries))
+          retries = Math.max(retries, event.decision.retries)
         const normalized =
           Number.isFinite(event.decision.delay) && event.decision.delay >= 0
             ? Math.ceil(event.decision.delay)
             : next.delay
-        return { retry: true as const, attempt: next.attempt, delay: normalized }
+        return { retry: true as const, attempt: next.attempt, budget: retries, delay: normalized }
       })
   })
 
@@ -70,6 +75,7 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
           sessionID,
           assistantMessageID: input.assistantMessageID,
           attempt: input.decision.attempt,
+          budget: input.decision.budget,
           at: scheduled + input.decision.delay,
           error: input.error,
         })

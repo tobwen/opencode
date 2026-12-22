@@ -35,6 +35,7 @@ import { SessionEvent } from "../event.js"
 import { SessionExecution } from "../execution.js"
 import { SessionHistory } from "../history.js"
 import { SessionInbox } from "../inbox.js"
+import { SessionPause } from "../pause.js"
 import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
@@ -1646,6 +1647,7 @@ export const node = makeGlobalNode({
     Job.node,
     Session.node,
     SessionInbox.node,
+    SessionPause.node,
     Instance.node,
     Database.node,
     Shell.daemonNode,

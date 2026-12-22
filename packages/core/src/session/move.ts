@@ -18,6 +18,7 @@ import { NotFoundError } from "./error.js"
 import { SessionEvent } from "./event.js"
 import { SessionExecution } from "./execution.js"
 import { SessionInbox } from "./inbox.js"
+import { SessionPause } from "./pause.js"
 import { SessionMessage } from "./message.js"
 import { SessionModelTransport } from "./model-transport.js"
 import { SessionProjector } from "./projector.js"
@@ -206,6 +207,7 @@ export const node = makeGlobalNode({
     SessionExecution.node,
     Instance.node,
     SessionInbox.node,
+    SessionPause.node,
     SessionModelTransport.node,
     Database.node,
     Bus.node,

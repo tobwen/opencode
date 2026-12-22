@@ -25,6 +25,7 @@ import { InboxConflictError, NotFoundError, PromptConflictError } from "../src/s
 import { SessionEvent } from "../src/session/event.js"
 import { SessionExecution } from "../src/session/execution.js"
 import { SessionInbox } from "../src/session/inbox.js"
+import { SessionPause } from "../src/session/pause.js"
 import { SessionMessage } from "../src/session/message.js"
 import { SessionPrompt } from "../src/session/prompt.js"
 import { SessionProjector } from "../src/session/projector.js"
@@ -50,6 +51,7 @@ const it = testEffect(
       SessionProjector.node,
       SessionStore.node,
       SessionInbox.node,
+      SessionPause.node,
       CodeModeRepl.node,
       FSUtil.node,
     ]),
@@ -176,6 +178,7 @@ const setup = Effect.fnUntraced(function* (options?: {
       | Instance.Service
       | SessionExecution.Service
       | SessionInbox.Service
+      | SessionPause.Service
       | CodeModeRepl.Service
       | Scope.Scope
     >(),

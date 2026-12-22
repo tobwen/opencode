@@ -71,6 +71,7 @@ const layer = Layer.effect(
     const modelTransport = yield* SessionModelTransport.Service
     const db = (yield* Database.Service).db
     const inbox = yield* SessionInbox.Service
+    const pauses = yield* SessionPause.Service
     const compaction = yield* SessionCompaction.Service
     const plugins = yield* Plugin.Service
     const hooks = yield* PluginHooks.Service
@@ -163,9 +164,14 @@ const layer = Layer.effect(
               if (pending._tag === "Control" && pending.item.type === "wait") {
                 // A wait is a control, not a prompt: hold here and continue the same boundary afterwards.
                 // restore() lets an interrupt end the countdown; the surrounding mask would otherwise
-                // defer the fiber signal until the deadline passes.
+                // defer the fiber signal until the deadline passes. The deadline is set before the announcement,
+                // so a `/wait 0` sent right after it still cancels this pause.
+                yield* pauses.begin(sessionID, pending.item.payload.seconds)
                 yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: pending.item.payload.seconds })
-                yield* restore(SessionPause.pauseUntil(sessionID, pending.item.payload.seconds))
+                // True when an interrupt cancelled the countdown: this fiber must fail instead of falling
+                // through to the next boundary and running the model. A plain `/wait 0` resolves false and
+                // the work resumes below.
+                if (yield* restore(pauses.awaitDeadline(sessionID))) yield* Effect.interrupt
                 continue
               }
               if (pending._tag === "Control") {
@@ -242,11 +248,12 @@ const layer = Layer.effect(
                     !hooked && (at._tag === "Fresh" || (at._tag === "BetweenTurns" && !steered)),
                   )
                   hooked = true
-                  // A `/wait` pause starts at this boundary, not when it was typed, and holds the action that follows.
-                  const paused = yield* SessionPause.start(sessionID)
+                  const paused = yield* pauses.start(sessionID)
                   if (paused) {
                     yield* bus.publish(SessionEvent.PauseStarted, { sessionID, seconds: paused.seconds })
-                    yield* SessionPause.awaitDeadline(sessionID)
+                    // As in the wait-control branch above: an interrupt-cancelled pause ends this fiber
+                    // instead of falling through to promoting and modelling in the same step.
+                    if (yield* pauses.awaitDeadline(sessionID)) yield* Effect.interrupt
                     // The queued item is the same request the armed pause just ran: consume it with the pause,
                     // or it stays in the pending list and counts down a second time at a later boundary.
                     yield* inbox.cancelWaits(sessionID)
@@ -254,7 +261,7 @@ const layer = Layer.effect(
                   // Delivery re-plans after preparation; only a fresh turn's entry may take a queued prompt.
                   const scope = entering && at._tag !== "Continue" ? promotable : "steer"
                   // A client editing a pending prompt holds its delivery until the edit is done.
-                  if (SessionInbox.held(sessionID)) yield* SessionInbox.awaitHold(db, sessionID, scope)
+                  if (inbox.held(sessionID)) yield* inbox.awaitHold(sessionID, scope)
                   const promoted = yield* inbox.promote(sessionID, scope)
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
@@ -649,6 +656,7 @@ export const node = makeLocationNode({
     SessionModelTransport.node,
     SessionStore.node,
     SessionInbox.node,
+    SessionPause.node,
     SessionCompaction.node,
     Plugin.node,
     PluginHooks.node,

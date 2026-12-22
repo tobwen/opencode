@@ -680,12 +680,15 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.inbox.hold",
         Effect.fn(function* (ctx) {
-          yield* session.holdInbox({
-            sessionID: ctx.params.sessionID,
-            held: ctx.payload.held,
-            inboxID: ctx.payload.inboxID,
-            delivery: ctx.payload.delivery,
-          })
+          // Unknown session or a prompt that is not pending: the declared 404, not a leaked core error.
+          yield* session
+            .holdInbox({
+              sessionID: ctx.params.sessionID,
+              held: ctx.payload.held,
+              inboxID: ctx.payload.inboxID,
+              delivery: ctx.payload.delivery,
+            })
+            .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
           return HttpApiSchema.NoContent.make()
         }),
       )

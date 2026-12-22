@@ -52,6 +52,7 @@ import { CodeModeRepl } from "./codemode/repl.js"
 import { SessionEvent } from "./session/event.js"
 import { SessionInbox } from "./session/inbox.js"
 import { SessionPause } from "./session/pause.js"
+import { SessionTitle } from "./session/title.js"
 import { InstructionState } from "./session/instruction-state.js"
 import { SessionGenerate } from "./session/generate.js"
 import { SessionCommand } from "./session/command.js"
@@ -196,13 +197,16 @@ export interface Interface {
   readonly cancelInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
   readonly steerInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
   readonly queueInbox: (input: InboxItemRef) => Effect.Effect<void, NotFoundError | InboxConflictError>
-  /** Holds pending steer delivery while a client edits one; in-memory, a restart releases it. */
+  /**
+   * Holds pending delivery while a client edits one; in-memory, a restart releases it. Holding a prompt that is
+   * not pending fails with NotFoundError (mapped to 404 by the server) instead of leaving an unreachable hold.
+   */
   readonly holdInbox: (input: {
     readonly sessionID: SessionSchema.ID
     readonly held: boolean
     readonly inboxID: SessionMessage.ID
     readonly delivery: SessionInbox.Delivery
-  }) => Effect.Effect<void>
+  }) => Effect.Effect<void, NotFoundError>
   /** Pauses the session's next boundary; 0 resumes at once. Not persisted. */
   readonly pauseSession: (input: {
     readonly sessionID: SessionSchema.ID
@@ -318,6 +322,8 @@ const layer = Layer.effect(
     const environments = yield* SessionEnvironment.Service
     const locations = yield* LocationServiceMap.Service
     const environmentLookup = yield* Environments.Service
+    const pauses = yield* SessionPause.Service
+    const inbox = yield* SessionInbox.Service
     const sessions = yield* Session.make()
     const mediaBlob = (session: SessionSchema.Info) => SessionBlob.enabledFor(instances, session)
     // An unreachable environment, such as an offline machine or a cold sandbox, doesn't count as missing.
@@ -468,9 +474,11 @@ const layer = Layer.effect(
         // path, and a report admitted just before the parent's deletion wakes an execution whose
         // lifecycle write then fails on the deleted row.
         yield* environments.clear(sessionID)
-        // Pauses and edit holds are keyed by session ID in memory; drop them with the session.
-        SessionPause.release(sessionID)
-        SessionInbox.releaseAll(sessionID)
+        // Pauses, edit holds and the title-retry flag are keyed by session ID in memory; drop them with the session
+        // so a removed session leaves nothing behind and a later session reusing the ID starts clean.
+        yield* pauses.release(sessionID)
+        yield* inbox.releaseAll(sessionID)
+        SessionTitle.forget(sessionID)
         yield* bus.publish(SessionEvent.Deleted, { sessionID })
         yield* bus.remove(sessionID)
         yield* Effect.forEach(children, (child) => result.remove(child.id), { concurrency: 1, discard: true })
@@ -669,6 +677,7 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
     SessionStore.node,
     Instance.node,
     SessionInbox.node,
+    SessionPause.node,
     SessionMove.node,
     SessionProjector.node,
     LocationServiceMap.node,

@@ -615,6 +615,9 @@ export const RetryScheduled = Event.durable({
     ...Base,
     assistantMessageID: SessionMessage.ID,
     attempt: PositiveInt,
+    // The retry budget in effect for this attempt, so clients can show "attempt N of M" instead of a bare count.
+    // Optional because events stored before this field existed have no budget to show.
+    budget: PositiveInt.pipe(optional),
     at: NonNegativeInt,
     error: SessionError.Error,
   },
