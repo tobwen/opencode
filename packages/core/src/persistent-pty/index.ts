@@ -297,7 +297,17 @@ const makeLayer = (options: Options = {}) =>
       const control = (id: Pty.ID, attachmentID: string, cols: number, rows: number) =>
         command(id, "control", { attachment_id: attachmentID, cols, rows })
 
-      const input = (id: Pty.ID, attachmentID: string, cols: number, rows: number, data: Uint8Array) =>
+      // `select` defaults true (attached-client input marks its terminal as the session's current one, as
+      // before); only the write-through (`writeCurrent`) passes false, so it cannot reselect the terminal it
+      // wrote to over the one the user just attached.
+      const input = (
+        id: Pty.ID,
+        attachmentID: string,
+        cols: number,
+        rows: number,
+        data: Uint8Array,
+        select = true,
+      ) =>
         command(
           id,
           "input",
@@ -307,8 +317,7 @@ const makeLayer = (options: Options = {}) =>
             rows,
             data_base64: Buffer.from(data).toString("base64"),
           },
-          // Only writeCurrent sends input, and it must not change the session's selection.
-          false,
+          select,
         )
 
       const rename = Effect.fn("PersistentPty.rename")(function* (id: Pty.ID, title: string | null) {
@@ -381,7 +390,7 @@ const makeLayer = (options: Options = {}) =>
         // The daemon accepts input only from a controller attachment, so an unwatched terminal takes none.
         const attachmentID = controllers.get(id)
         if (!attachmentID) return null
-        const written = yield* input(id, attachmentID, terminal.size.cols, terminal.size.rows, Buffer.from(data)).pipe(
+        const written = yield* input(id, attachmentID, terminal.size.cols, terminal.size.rows, Buffer.from(data), false).pipe(
           Effect.as(true),
           Effect.catchTag("PersistentPty.NotFoundError", () => {
             if (current.get(sessionID) === id) current.delete(sessionID)

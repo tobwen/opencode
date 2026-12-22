@@ -45,7 +45,7 @@ export const forget = (sessionID: SessionSchema.ID) => {
 
 export interface Interface {
   /** Generates an initial title or regenerates one from bounded conversation history. */
-  readonly generate: (sessionID: SessionSchema.ID) => Effect.Effect<void>
+  readonly generate: (sessionID: SessionSchema.ID, options?: { readonly retry?: boolean }) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionTitle") {}
@@ -151,7 +151,10 @@ export const layer = Layer.effect(
         .find((line) => line.length > 0)
     })
 
-    const generate = Effect.fn("SessionTitle.generate")(function* (sessionID: SessionSchema.ID) {
+    const generate = Effect.fn("SessionTitle.generate")(function* (
+      sessionID: SessionSchema.ID,
+      options?: { readonly retry?: boolean },
+    ) {
       const watch = yield* Effect.acquireRelease(
         Effect.sync(() => {
           const watch = { renamed: false }
@@ -176,10 +179,11 @@ export const layer = Layer.effect(
         return
       }
       const currentTitle = session.title && !isUntitled(session) ? session.title : undefined
-      // A retry left over from a failed attempt must not overwrite a title set since: the user renamed the
-      // session after the failure, so this attempt is no longer a retry but a regeneration nobody asked for.
-      // (An explicit regeneration has no failed flag set and still runs.)
-      if (currentTitle && failed.has(sessionID)) {
+      // An automatic retry left over from a failed attempt must not overwrite a title set since: the user
+      // renamed the session after the failure, so retrying is no longer a retry but a regeneration nobody
+      // asked for. An explicit regeneration (no `retry` option, e.g. renaming to "" in the UI) still runs —
+      // the user asked for a new title themselves — and clears the flag through its normal paths.
+      if (options?.retry && currentTitle && failed.has(sessionID)) {
         failed.delete(sessionID)
         return
       }

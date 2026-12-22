@@ -51,8 +51,10 @@ export const policy = (sessionID: SessionSchema.ID) =>
         // Hooks only raise the budget; lowering it would silently disable another plugin's retries. A hook that
         // reports a non-finite budget (NaN, Infinity) would poison the comparison below (`Math.max` with NaN is
         // NaN, and every `attempt >= NaN` is false), which turns the cap into unlimited retries — ignore those.
+        // The budget is published in a PositiveInt schema field, so a fractional raise is rounded up like the
+        // delay instead of producing an event that fails schema validation on encode/replay.
         if (event.decision.retries !== undefined && Number.isFinite(event.decision.retries))
-          retries = Math.max(retries, event.decision.retries)
+          retries = Math.max(retries, Math.ceil(event.decision.retries))
         const normalized =
           Number.isFinite(event.decision.delay) && event.decision.delay >= 0
             ? Math.ceil(event.decision.delay)

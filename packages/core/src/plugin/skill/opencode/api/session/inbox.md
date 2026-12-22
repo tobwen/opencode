@@ -23,7 +23,7 @@ Returns: nothing
 
 ## POST /api/session/{sessionID}/inbox/hold
 
-Hold or release delivery of a session's pending steers. While held, a pending steered prompt waits at the next step boundary so a client can finish editing it. Not persisted: a server restart releases every hold, and a hold gives up after five minutes.
+Hold or release delivery of one pending prompt (steer or queue) while a client edits it. While held, that prompt waits at its delivery boundary. Taking a hold for a prompt that is not pending fails with 404; releasing never fails. Not persisted: a server restart releases every hold, and a hold gives up after five minutes.
 
 Body:
 - `held: boolean`
