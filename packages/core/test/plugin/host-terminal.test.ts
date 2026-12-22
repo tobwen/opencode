@@ -12,6 +12,7 @@ import { makePluginTestLayer } from "./fixture"
 // would start the wrong command. The mock records exactly what the service was asked to do.
 const calls: unknown[] = []
 const recordingPty = Layer.mock(PersistentPty.Service, {
+  handoffPrepared: () => false,
   read: (sessionID: string, lines?: number) =>
     Effect.sync(() => {
       calls.push(["read", sessionID, lines])

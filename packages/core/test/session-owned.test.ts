@@ -37,6 +37,7 @@ import { SessionTable } from "../src/session/sql.js"
 import { CodeModeRepl } from "@opencode/core/codemode/repl"
 import { SessionStore } from "../src/session/store.js"
 import { Shell } from "../src/shell.js"
+import { AppProcess } from "@opencode/util/process"
 import { Skill } from "../src/skill.js"
 import { Snapshot } from "../src/snapshot.js"
 import { tempGlobalLayer } from "./fixture/global"
@@ -607,7 +608,10 @@ describe("Session-owned handles", () => {
       const fixture = yield* setup({
         shell: Layer.mock(Shell.Service, {
           handoffPrepared: () => false,
-          create: () => (fail ? Effect.fail(new Error("no shell available")) : Effect.succeed(started)),
+          create: () =>
+            fail
+              ? Effect.fail(new AppProcess.AppProcessError({ command: started.command, cause: new Error("no shell available") }))
+              : Effect.succeed(started),
           result: () => Effect.succeed(done),
           output: () => Effect.succeed(Output.make({ output: "secret", cursor: 6, size: 6, truncated: false })),
         }),
