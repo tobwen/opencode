@@ -328,6 +328,21 @@ export type SessionInboxUpdateOperation<E = never> = (
   input: SessionInboxUpdateInput,
 ) => Effect.Effect<SessionInboxUpdateOutput, E>
 
+export type SessionInboxHoldInput = {
+  readonly sessionID: Session.ID
+  readonly held: boolean
+  readonly inboxID: SessionMessage.ID
+  readonly delivery: SessionInbox.Delivery
+}
+export type SessionInboxHoldOutput = void
+export type SessionInboxHoldOperation<E = never> = (
+  input: SessionInboxHoldInput,
+) => Effect.Effect<SessionInboxHoldOutput, E>
+
+export type SessionPauseInput = { readonly sessionID: Session.ID; readonly seconds: number }
+export type SessionPauseOutput = void
+export type SessionPauseOperation<E = never> = (input: SessionPauseInput) => Effect.Effect<SessionPauseOutput, E>
+
 export type SessionGenerateInput = {
   readonly sessionID: Session.ID
   readonly prompt: string
@@ -448,7 +463,9 @@ export interface SessionApi<E = never> {
     readonly list: SessionInboxListOperation<E>
     readonly cancel: SessionInboxCancelOperation<E>
     readonly update: SessionInboxUpdateOperation<E>
+    readonly hold: SessionInboxHoldOperation<E>
   }
+  readonly pause: SessionPauseOperation<E>
   readonly generate: SessionGenerateOperation<E>
   readonly interrupt: SessionInterruptOperation<E>
   readonly background: SessionBackgroundOperation<E>
@@ -2246,6 +2263,7 @@ export type EventSubscribeInput = {
         | "session.archived"
         | "session.unarchived"
         | "session.usage.updated"
+        | "session.pause.started"
         | "session.deleted"
         | "session.forked"
         | "session.inbox.delivered"
