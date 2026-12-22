@@ -3585,7 +3585,7 @@ declare module "opencode:plugin" {
     inboxID: SessionMessageID
   }>
 
-  /** steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer. */
+  /** steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. */
   export type SessionInboxDelivery = "steer" | "queue"
 
   export type SessionInboxDeliveryChanged = _Event2<"session.inbox.delivery.changed", {

@@ -24,7 +24,7 @@ absolute path to an OpenCode checkout.
 ## Context
 
 `setup` receives configuration, app metadata, the current location, the OpenCode client, cached data, theme tokens, the
-OpenTUI renderer, and the UI APIs documented below.
+OpenTUI renderer, and the UI APIs documented below. `context.paths` carries `home`, `state`, and `config` — the directory the config file lives in, for plugins that keep user-editable files beside it.
 
 ```ts
 setup(context) {
@@ -520,6 +520,18 @@ context.keymap.layer(() => ({
     },
   ],
 }))
+```
+
+`ui.model.set({ providerID, modelID, variant })` switches the active session's model through the host and resolves `false` when there is no active session or the catalog does not offer the model. For a session that exists only in the client, the pick rides along with its create request; for a created session it is committed to the server, and a server failure rejects so the caller sees the real cause.
+
+## Composer
+
+`ui.composer` reads and writes a session's prompt composer, or its stashed draft when no tab shows that session. `append` adds text through the same append undo and revert use (plugin text is not part of the undo/redo restore record), `set` replaces the whole composer and returns `false` when it wrote to the stash, and `current` reads the text back — with `{ expand: true }` pasted parts unfolded instead of their placeholders. Without an explicit `sessionID`, all three target the session in view.
+
+```ts
+context.ui.composer.append(sessionID, "notes: ")
+context.ui.composer.set(sessionID, "replacement draft")
+const text = context.ui.composer.current(sessionID, { expand: true })
 ```
 
 ## Slots

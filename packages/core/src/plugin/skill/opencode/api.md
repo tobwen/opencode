@@ -158,6 +158,10 @@ Call any endpoint below from Code Mode with `fetch("opencode:///api/...")`. Each
 
 - POST /api/session/{sessionID}/model: Switch session model
 
+## api/session/pause.md
+
+- POST /api/session/{sessionID}/pause: Pause the next boundary
+
 ## api/session/permission.md
 
 - GET /api/session/{sessionID}/permission: List session permission requests

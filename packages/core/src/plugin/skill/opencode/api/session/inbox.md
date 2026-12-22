@@ -2,7 +2,7 @@
 
 ## GET /api/session/{sessionID}/inbox
 
-List user, synthetic, compaction and move items not yet delivered to the agent, oldest first. Delivered user and synthetic items move to session.message.list.
+List user, synthetic, compaction, wait and move items not yet delivered to the agent, oldest first. Delivered user and synthetic items move to session.message.list.
 
 Returns: `{ data: Session.Inbox.Info[] }`
 
@@ -11,7 +11,7 @@ Returns: `{ data: Session.Inbox.Info[] }`
 Change a pending inbox item's delivery mode. Steering wakes session execution.
 
 Body:
-- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time.
 
 Returns: nothing
 
@@ -28,7 +28,7 @@ Hold or release delivery of a session's pending steers. While held, a pending st
 Body:
 - `held: boolean`
 - `inboxID: string`
-- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time.
 
 Returns: nothing
 

@@ -84,7 +84,7 @@ Unknown command IDs are ignored.
 | ID                         | Default                   | Description                         |
 | -------------------------- | ------------------------- | ----------------------------------- |
 | `leader`                   | `ctrl+x`                  | Leader key for keybind combinations |
-| `app.exit`                 | `ctrl+c,ctrl+d,<leader>q` | Exit the application                |
+| `app.exit`                 | `ctrl+c,ctrl+d`           | Exit the application                |
 | `app.debug`                | `none`                    | Toggle debug panel                  |
 | `app.console`              | `none`                    | Toggle console                      |
 | `app.scrap`                | `none`                    | Open scrap screen                   |
@@ -234,6 +234,8 @@ The retired `diff.toggle`, `diff.expand`, `diff.expand_all`, `diff.collapse`, an
 | `session.tab.select.9`                | `<leader>9,ctrl+9`      | Switch to session tab 9                  |
 | `session.tab.select.10`               | `<leader>0,ctrl+0`      | Switch to session tab 10                 |
 
+The pending-prompt commands were renamed from `queued_prompt.*` to `pending_prompt.*`. Old names in an existing `cli.json` are still accepted and migrated automatically, so existing bindings keep working.
+
 ## Models and agents
 
 | ID                             | Default     | Description                          |
@@ -350,6 +352,7 @@ The retired `diff.toggle`, `diff.expand`, `diff.expand_all`, `diff.collapse`, an
 | `composer.terminal.up`        | `up,k`   | Previous terminal    |
 | `composer.terminal.down`      | `down,j` | Next terminal        |
 | `composer.terminal.select`    | `return` | Select terminal      |
+| `composer.terminal.kill`      | `ctrl+d` | Kill terminal        |
 
 Select a running command in the **Shell** tab and press **Enter**, or click it, to view captured stdout and stderr.
 Use **↑/↓**, **Page Up/Down**, or **Home** to scroll, **End** to follow new output, and **Esc** to return without stopping the command.

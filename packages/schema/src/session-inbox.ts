@@ -10,8 +10,10 @@ import { SessionMessage } from "./session-message.js"
 
 export const Delivery = Schema.Literals(["steer", "queue"]).annotate({
   identifier: "Session.Inbox.Delivery",
+  // No default is claimed here: prompt endpoints default an omitted delivery to steer, but the inbox
+  // update/hold endpoints require the field, so the schema required-ness carries that distinction.
   description:
-    "steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.",
+    "steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time.",
 })
 export type Delivery = typeof Delivery.Type
 

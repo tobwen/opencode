@@ -71,6 +71,7 @@ const SHOWN = [
   "POST /api/session/{sessionID}/synthetic",
   "POST /api/session/{sessionID}/compact",
   "POST /api/session/{sessionID}/interrupt",
+  "POST /api/session/{sessionID}/pause",
   "POST /api/session/{sessionID}/generate",
   "POST /api/experimental/session/{sessionID}/wait",
   "GET /api/session/{sessionID}/context",

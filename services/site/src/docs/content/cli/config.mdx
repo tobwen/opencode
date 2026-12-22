@@ -159,10 +159,17 @@ Configure how full-screen TUI sessions are presented and where new sessions star
 | `session.tps`           | boolean                     | Shows output tokens per second in assistant footers.                         |
 | `session.markdown`      | `source` or `rendered`      | Shows Markdown syntax markers or conceals them in rendered content.          |
 | `session.new_location`  | `launch` or `inherit`       | Starts in the TUI launch directory or inherits the active session location.  |
-| `session.start`         | `session` or `home`         | Opens straight into a new session, or shows the home screen first.           |
+| `session.start`         | `session` or `home`         | Opens straight into a new session, or shows the home screen first. The session is created on the server with the first prompt. |
+| `session.confirm_tab_close` | boolean                     | Asks for confirmation before closing a session tab.                         |
 | `session.permissions`   | `prompt` or `autoaccept`    | Prompts for permission requests or accepts every request automatically.      |
 
 </div>
+
+## Dialog
+
+| Setting                  | Values                      | Description                                  |
+| ------------------------ | --------------------------- | -------------------------------------------- |
+| `dialog.confirm_default` | `cancel` or `confirm`       | Which button a confirmation dialog preselects. |
 
 ## Tabs
 
@@ -376,7 +383,7 @@ Override a command binding and the leader-key timeout:
 {
   "keybinds": {
     "leader": "ctrl+x",
-    "app.exit": ["ctrl+c", "ctrl+d", "<leader>q"],
+    "app.exit": ["ctrl+c", "ctrl+d"],
     "prompt.paste": {
       "key": "ctrl+v",
       "event": "press",

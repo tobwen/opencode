@@ -344,6 +344,8 @@ ID sent to the provider.
 | `limit` | Context, input, and output token limits. |
 | `disabled` | Removes the model from selection when `true`. |
 
+Filter a provider's catalog with `whitelist` and `blacklist` on the provider entry: a blacklisted model is hidden, and when a whitelist exists every model it does not list is hidden. A model named in both lists stays hidden. An empty whitelist hides every model. IDs that match no model of the provider are ignored with a warning in the log, so check spelling there when a filter seems to have no effect.
+
 See [Models](/models) for selection, defaults, capabilities, limits, costs, and variants.
 
 ## Azure

@@ -722,7 +722,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "session.inbox.list",
           summary: "List session inbox",
           description:
-            "List user, synthetic, compaction and move items not yet delivered to the agent, oldest first. Delivered user and synthetic items move to session.message.list.",
+            "List user, synthetic, compaction, wait and move items not yet delivered to the agent, oldest first. Delivered user and synthetic items move to session.message.list.",
         }),
       ),
     )

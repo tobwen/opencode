@@ -62,7 +62,9 @@ Type `/` to list slash commands. Continue typing to filter the list, then press 
 /models
 ```
 
-Common commands include `/new`, `/sessions`, `/models`, `/agents`, `/undo`, `/redo`, and `/editor`. Press **Ctrl+P** to open the command palette for every action available in the current view.
+Common commands include `/new`, `/sessions`, `/models`, `/agents`, `/undo`, `/redo`, and `/editor`.
+
+Run `/wait [seconds]` to pause before the next step: bare `/wait` waits 30 seconds, `/wait 0` releases an active pause at once, and values are capped at 3600 seconds. The countdown starts at the next step boundary, so a wait typed during a long step still waits in full before the model continues; the pending list shows the wait and it can be deleted there. Press **Ctrl+P** to open the command palette for every action available in the current view.
 
 Some stable releases include release highlights. After you update to one, OpenCode shows them once on the home screen, and `/highlights` reopens the dialog. Builds without them omit the command. Set `"highlights": false` in [`cli.json`](/cli/config#alerts) to turn off automatic opening; the command still works manually when available.
 

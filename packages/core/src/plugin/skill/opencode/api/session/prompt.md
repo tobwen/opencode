@@ -11,7 +11,7 @@ Body:
 - `agents?: Prompt.AgentAttachment[]`
 - `skills?: PromptInput.SkillAttachment[]`
 - `metadata?: Record<string, unknown>` Stored on the message. The model doesn't see it.
-- `delivery?: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+- `delivery?: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time.
 - `resume?: boolean` false adds the message to the inbox without starting the agent; it is delivered the next time the session runs.
 
 Returns: `{ data: Session.Inbox.User }`
