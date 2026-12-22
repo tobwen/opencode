@@ -105,6 +105,84 @@ describe("PersistentPty session cleanup", () => {
   )
 })
 
+// writeCurrent needs a controller attachment: without one it returns null at the controller gate and
+// none of the cleanup paths below ever run, which is how the earlier vanish test passed vacuously.
+describe("PersistentPty writeCurrent with a controller", () => {
+  const attachController = (pty: PersistentPty.Interface, id: Pty.ID) =>
+    pty.attach(id, { cursor: 0, attachmentID: "att-1", role: "controller", onEvent: () => {}, onEnd: () => {} })
+
+  const setup = Effect.gen(function* () {
+    const daemon = yield* fakeDaemon()
+    const directory = yield* tmpdirScoped()
+    const sessionID = Session.ID.make("ses_write_current")
+    return { daemon, directory, sessionID }
+  })
+
+  it.live("writes through the controller and returns the terminal id", () =>
+    Effect.gen(function* () {
+      const { daemon, directory, sessionID } = yield* setup
+      yield* Effect.gen(function* () {
+        const pty = yield* PersistentPty.Service
+        const terminal = yield* pty.create(sessionID, { args: [], cwd: directory.path, title: "test", env: {} })
+        yield* attachController(pty, terminal.id)
+
+        expect(yield* pty.writeCurrent(sessionID, "hello")).toBe(terminal.id)
+        expect(daemon.ops).toContain("input")
+      }).pipe(Effect.provide(layer(daemon)))
+    }),
+  )
+
+  it.live("returns null after the controller detaches, without sending input", () =>
+    Effect.gen(function* () {
+      const { daemon, directory, sessionID } = yield* setup
+      yield* Effect.gen(function* () {
+        const pty = yield* PersistentPty.Service
+        const terminal = yield* pty.create(sessionID, { args: [], cwd: directory.path, title: "test", env: {} })
+        const attachment = yield* attachController(pty, terminal.id)
+        attachment.detach()
+
+        const before = daemon.ops.filter((op) => op === "input").length
+        expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
+        expect(daemon.ops.filter((op) => op === "input")).toHaveLength(before)
+      }).pipe(Effect.provide(layer(daemon)))
+    }),
+  )
+
+  it.live("returns null and drops the current pointer when the terminal vanishes after attach", () =>
+    Effect.gen(function* () {
+      const { daemon, directory, sessionID } = yield* setup
+      yield* Effect.gen(function* () {
+        const pty = yield* PersistentPty.Service
+        const terminal = yield* pty.create(sessionID, { args: [], cwd: directory.path, title: "test", env: {} })
+        yield* attachController(pty, terminal.id)
+        daemon.disappearAfterList.add(terminal.id)
+
+        expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
+        expect(daemon.ops).not.toContain("input")
+        // The stale current pointer was dropped, so reads resolve no terminal either.
+        expect(yield* pty.read(sessionID)).toBeNull()
+      }).pipe(Effect.provide(layer(daemon)))
+    }),
+  )
+
+  it.live("returns null when the terminal vanishes between the current check and the write", () =>
+    Effect.gen(function* () {
+      const { daemon, directory, sessionID } = yield* setup
+      yield* Effect.gen(function* () {
+        const pty = yield* PersistentPty.Service
+        const terminal = yield* pty.create(sessionID, { args: [], cwd: directory.path, title: "test", env: {} })
+        yield* attachController(pty, terminal.id)
+        // One more successful get (the current check), then gone: the write's own lookup fails instead.
+        daemon.disappearAfterGets.set(terminal.id, 1)
+
+        expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
+        expect(daemon.ops).not.toContain("input")
+        expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
+      }).pipe(Effect.provide(layer(daemon)))
+    }),
+  )
+})
+
 describe("PersistentPty rename", () => {
   it.live("renames a terminal, publishes the update and clears the user title", () =>
     Effect.gen(function* () {

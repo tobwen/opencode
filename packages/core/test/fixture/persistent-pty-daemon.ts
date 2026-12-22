@@ -145,6 +145,9 @@ export const fakeDaemon = Effect.fn(function* () {
   // While set, `list` answers only once it resolves, like a busy daemon.
   const holdList: { until?: Promise<void> } = {}
   const disappearAfterList = new Set<string>()
+  // Counts remaining successful `get` answers per terminal; at zero the next `get` answers not-found,
+  // so a test can vanish a terminal between two consecutive lookups (current check, then command).
+  const disappearAfterGets = new Map<string, number>()
   const ops: string[] = []
   const requests: Record<string, unknown>[] = []
   let nextID = 1
@@ -196,6 +199,14 @@ export const fakeDaemon = Effect.fn(function* () {
     if (request.op === "get") {
       const found = find(request.id)
       if (!found) return { type: "error", message: `terminal ${String(request.id)} not found` }
+      const remaining = disappearAfterGets.get(`pty_persistent_${found.id}`)
+      if (remaining !== undefined) {
+        if (remaining <= 0) {
+          disappearAfterGets.delete(`pty_persistent_${found.id}`)
+          return { type: "error", message: `terminal ${String(request.id)} not found` }
+        }
+        disappearAfterGets.set(`pty_persistent_${found.id}`, remaining - 1)
+      }
       // A terminal marked as disappearing answers one lookup as gone, so the write that follows never runs.
       if (disappearAfterList.delete(`pty_persistent_${found.id}`))
         return { type: "error", message: `terminal ${String(request.id)} not found` }
@@ -222,6 +233,21 @@ export const fakeDaemon = Effect.fn(function* () {
     if (request.op === "input" || request.op === "resize") {
       if (!find(request.id)?.pty) return { type: "error", message: `terminal ${String(request.id)} not found` }
       return { type: "ok" }
+    }
+    if (request.op === "subscribe") {
+      const found = find(request.id)
+      if (!found) return { type: "error", message: `terminal ${String(request.id)} not found` }
+      return {
+        type: "attached",
+        process: found,
+        role: typeof request.role === "string" ? request.role : "observer",
+        generation: 1,
+        requested_offset: typeof request.offset === "number" ? request.offset : 0,
+        available_offset: 0,
+        end_offset: 0,
+        truncated: false,
+        replay_base64: "",
+      }
     }
     // Unregisters, so the server sees it stopped; it keeps serving connections already open.
     if (request.op === "shutdown") {
@@ -292,6 +318,7 @@ export const fakeDaemon = Effect.fn(function* () {
     handoffTTL,
     trap,
     disappearAfterList,
+    disappearAfterGets,
     ops,
     requests,
     exit,
