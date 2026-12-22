@@ -1353,6 +1353,7 @@ impl State {
         self.edit_assistant(&data.session_id, &data.assistant_message_id, |assistant| {
             assistant.retry = Some(SessionMessageAssistantRetry {
                 attempt: data.attempt,
+                budget: data.budget,
                 at: data.at as f64,
                 error: data.error.clone(),
             });

@@ -248,3 +248,35 @@ async fn a_transcript_read_clears_an_accepted_prompt_whose_events_were_all_misse
     data.pending_sync(&session()).await.unwrap();
     assert!(!data.read(|state| state.has_input(&session(), "msg_remote")));
 }
+
+/// A wait item is pending control work, never prompt input: it shows in `pending` but not in
+/// `inputs`/`has_input`, and it materializes no transcript row.
+#[tokio::test(flavor = "local")]
+async fn a_wait_item_is_pending_but_never_input() {
+    let response = Slot::<Reply>::default();
+    let data = fixture(&response, None);
+    emit(
+        &data,
+        json!({
+            "id": "evt_wait_enqueued", "type": "session.inbox.enqueued", "created": 1,
+            "durable": { "aggregateID": SESSION, "seq": 1, "version": 1 },
+            "data": {
+                "sessionID": SESSION, "inboxID": "msg_wait",
+                "item": { "type": "wait", "delivery": "queue", "payload": { "seconds": 5 } },
+            },
+        }),
+    );
+    let reading = data.pending_sync(&session());
+    response.resolve(ok(json!({
+        "data": [{
+            "id": "msg_wait", "sessionID": SESSION, "type": "wait", "delivery": "queue",
+            "time": { "created": 1 }, "payload": { "seconds": 5 },
+        }],
+    })));
+    reading.await.unwrap();
+
+    assert_eq!(data.read(|state| state.pending(&session()).len()), 1);
+    assert!(data.read(|state| state.inputs(&session()).is_empty()));
+    assert!(!data.read(|state| state.has_input(&session(), "msg_wait")));
+    assert!(data.read(|state| state.message(&session(), "msg_wait").is_none()));
+}

@@ -66,17 +66,20 @@ impl State {
         self.sessions.get(session.as_ref()).map(|session| session.pending.as_slice()).unwrap_or_default()
     }
 
-    /// Pending user and synthetic inputs (`input.list`); compactions are control items.
+    /// Pending user and synthetic inputs (`input.list`); compactions and waits are control items the runner
+    /// handles itself, so neither counts as prompt input.
     pub fn inputs(&self, session: &SessionID) -> Vec<&str> {
         self.pending(session)
             .iter()
-            .filter(|item| !matches!(item, SessionInboxInfo::Compaction(_)))
+            .filter(|item| !matches!(item, SessionInboxInfo::Compaction(_) | SessionInboxInfo::Wait(_)))
             .map(SessionInboxInfo::id)
             .collect()
     }
 
     pub fn has_input(&self, session: &SessionID, inbox: &str) -> bool {
-        self.pending(session).iter().any(|item| item.id() == inbox && !matches!(item, SessionInboxInfo::Compaction(_)))
+        self.pending(session)
+            .iter()
+            .any(|item| item.id() == inbox && !matches!(item, SessionInboxInfo::Compaction(_) | SessionInboxInfo::Wait(_)))
     }
 
     /// `pending.status`: an execution's idle boundary promotes every pending steer at once, so a

@@ -244,7 +244,11 @@ impl RetryInner {
         let Some(retry) = self.retry.borrow().clone() else { return 0 };
         let seconds = ((retry.at - now()) / 1000.0).ceil().max(0.0) as u64;
         let when = if seconds > 0 { format!("Retrying in {seconds}s") } else { "Retry due".to_owned() };
-        self.text.set_text(format!("⚠ {when} · attempt {} · {}", retry.attempt, retry.error.message));
+        let attempt = match retry.budget {
+            Some(budget) => format!("attempt {} of {budget}", retry.attempt),
+            None => format!("attempt {}", retry.attempt),
+        };
+        self.text.set_text(format!("⚠ {when} · {attempt} · {}", retry.error.message));
         seconds
     }
 }

@@ -427,6 +427,20 @@ mod tests {
     }
 
     #[test]
+    fn pause_started_frame_decodes() {
+        use crate::types::V2Event;
+        let json = r#"{"id":"evt_pause","created":2,"type":"session.pause.started","durable":{"aggregateID":"ses_x","seq":3,"version":1},"data":{"sessionID":"ses_x","seconds":30}}"#;
+        let event: V2Event = serde_json::from_str(json).unwrap();
+        match event {
+            V2Event::SessionPauseStarted(started) => {
+                assert_eq!(started.data.session_id.0, "ses_x");
+                assert_eq!(started.data.seconds, 30.0);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    #[test]
     fn a_buffered_value_decodes_without_text() {
         #[derive(Deserialize)]
         struct Outer<'a> {
