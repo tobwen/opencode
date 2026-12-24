@@ -172,12 +172,15 @@ describe("PersistentPty writeCurrent with a controller", () => {
         const pty = yield* PersistentPty.Service
         const terminal = yield* pty.create(sessionID, { args: [], cwd: directory.path, title: "test", env: {} })
         yield* attachController(pty, terminal.id)
-        // One more successful get (the current check), then gone: the write's own lookup fails instead.
-        daemon.disappearAfterGets.set(terminal.id, 1)
+        // Input uses the cached session id without a `get`, so vanish the terminal on the write itself;
+        // the command's not-found lookup then clears the current and controller pointers.
+        daemon.disappearOnInput.add(terminal.id)
 
         expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
-        expect(daemon.ops).not.toContain("input")
+        expect(daemon.ops.filter((op) => op === "input")).toHaveLength(1)
         expect(yield* pty.writeCurrent(sessionID, "hello")).toBeNull()
+        expect(daemon.ops.filter((op) => op === "input")).toHaveLength(1)
+        expect(yield* pty.read(sessionID)).toBeNull()
       }).pipe(Effect.provide(layer(daemon)))
     }),
   )

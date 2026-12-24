@@ -148,6 +148,8 @@ export const fakeDaemon = Effect.fn(function* () {
   // Counts remaining successful `get` answers per terminal; at zero the next `get` answers not-found,
   // so a test can vanish a terminal between two consecutive lookups (current check, then command).
   const disappearAfterGets = new Map<string, number>()
+  // Vanishes a terminal on the `input` op itself, for the cached-session input path that skips `get`.
+  const disappearOnInput = new Set<string>()
   const ops: string[] = []
   const requests: Record<string, unknown>[] = []
   let nextID = 1
@@ -231,7 +233,12 @@ export const fakeDaemon = Effect.fn(function* () {
     }
     if (request.op === "control") return { type: "ok" }
     if (request.op === "input" || request.op === "resize") {
-      if (!find(request.id)?.pty) return { type: "error", message: `terminal ${String(request.id)} not found` }
+      const vanished = request.op === "input" && disappearOnInput.delete(`pty_persistent_${String(request.id)}`)
+      const found = find(request.id)
+      if (!found?.pty || vanished) {
+        if (vanished && found) processes.splice(processes.indexOf(found), 1)
+        return { type: "error", message: `terminal ${String(request.id)} not found` }
+      }
       return { type: "ok" }
     }
     if (request.op === "subscribe") {
@@ -319,6 +326,7 @@ export const fakeDaemon = Effect.fn(function* () {
     trap,
     disappearAfterList,
     disappearAfterGets,
+    disappearOnInput,
     ops,
     requests,
     exit,
